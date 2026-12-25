@@ -1,0 +1,5 @@
+{
+  "name": "DlBits",
+  "image": "mcr.microsoft.com/devcontainers/go:latest",
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends jq aria2 yt-dlp ffmpeg"
+}

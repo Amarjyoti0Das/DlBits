@@ -1,0 +1,44 @@
+name: 02 - Promote Dev to Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  push-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Verify source branch is dev
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          set -eu
+          if [ "${REF}" != "refs/heads/dev" ]; then
+            printf 'error: run this workflow from the dev branch (got %s)\n' "${REF}" >&2
+            exit 1
+          fi
+
+      - name: Checkout dev commit
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Push dev commit to test branch
+        env:
+          SHA: ${{ github.sha }}
+        run: git push --force origin "${SHA}:refs/heads/test"
+
+      - name: Dispatch test build workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run test-build.yml --ref test

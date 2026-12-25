@@ -1,0 +1,223 @@
+name: 06 - Setup Build Artifacts
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      artifact_prefix:
+        required: false
+        type: string
+        default: ""
+      retention_days:
+        required: false
+        type: number
+        default: 90
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    name: cli (ubuntu-latest, linux/darwin/windows, amd64/arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Load dependencies
+        id: deps
+        run: echo "go_version=$(jq -r '.toolchains.go' deps.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.deps.outputs.go_version }}
+
+      - name: Build CLI archives
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            OS="${target%/*}"
+            ARCH="${target#*/}"
+            make tui VERSION="${VERSION}" GOOS="${OS}" GOARCH="${ARCH}"
+            tar -C "dist/tui/${OS}/${ARCH}" -czf "dist/dlbits_${VERSION}_${OS}_${ARCH}.tar.gz" dlbits dlb
+          done
+          for ARCH in amd64 arm64; do
+            make tui VERSION="${VERSION}" GOOS=windows GOARCH="${ARCH}"
+            zip -j "dist/dlbits_${VERSION}_windows_${ARCH}.zip" "dist/tui/windows/${ARCH}/dlbits.exe" "dist/tui/windows/${ARCH}/dlb.exe"
+          done
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}cli-dist
+          path: |
+            dist/dlbits_*.tar.gz
+            dist/dlbits_*.zip
+          retention-days: ${{ inputs.retention_days }}
+
+  gui:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
+          - os: ubuntu-24.04
+            platform: android
+            arch: arm64
+          - os: windows-2022
+            platform: windows
+            arch: amd64
+          - os: windows-11-arm
+            platform: windows
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Load dependencies
+        id: deps
+        shell: bash
+        run: |
+          {
+            echo "go_version=$(jq -r '.toolchains.go' deps.json)"
+            echo "flutter_version=$(jq -r '.toolchains.flutter' deps.json)"
+            echo "flutter_channel=$(jq -r '.toolchains.flutter_channel' deps.json)"
+            echo "java_version=$(jq -r '.toolchains.java' deps.json)"
+            echo "apt_linux=$(jq -r '.packages.apt_linux | join(" ")' deps.json)"
+            echo "windows_choco=$(jq -r '.packages.windows_choco | join(" ")' deps.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.deps.outputs.go_version }}
+
+      - name: Set up Flutter
+        if: ${{ !(matrix.arch == 'arm64' && (matrix.platform == 'linux' || matrix.platform == 'windows')) }}
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ steps.deps.outputs.flutter_channel }}
+          flutter-version: ${{ steps.deps.outputs.flutter_version }}
+          cache: true
+
+      - name: Cache Flutter SDK (ARM64)
+        if: ${{ matrix.arch == 'arm64' && (matrix.platform == 'linux' || matrix.platform == 'windows') }}
+        id: flutter-arm64-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/flutter
+          key: flutter-arm64-${{ runner.os }}-${{ matrix.arch }}-${{ steps.deps.outputs.flutter_version }}
+
+      - name: Set up Flutter (ARM64)
+        if: ${{ matrix.arch == 'arm64' && (matrix.platform == 'linux' || matrix.platform == 'windows') }}
+        shell: bash
+        env:
+          FLUTTER_VERSION: ${{ steps.deps.outputs.flutter_version }}
+        run: |
+          set -eu
+          flutter_dir="${HOME}/flutter"
+          if [ ! -x "${flutter_dir}/bin/flutter" ]; then
+            git clone --depth 1 -b "${FLUTTER_VERSION}" https://github.com/flutter/flutter.git "${flutter_dir}"
+          fi
+          echo "${flutter_dir}/bin" >> "${GITHUB_PATH}"
+          "${flutter_dir}/bin/flutter" config --no-analytics
+
+      - name: Set up Java
+        if: matrix.platform == 'android'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ steps.deps.outputs.java_version }}
+
+      - name: Cache Gradle packages
+        if: matrix.platform == 'android'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('app/pubspec.yaml', 'deps.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        env:
+          APT_LINUX: ${{ steps.deps.outputs.apt_linux }}
+        run: sudo apt-get update && sudo apt-get install -y ${APT_LINUX}
+
+      - name: Install Windows build dependencies
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          WINDOWS_CHOCO: ${{ steps.deps.outputs.windows_choco }}
+        run: |
+          choco install $env:WINDOWS_CHOCO.Split(' ') innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Analyze and test Flutter app
+        shell: bash
+        run: make SHELL=bash check
+
+      - name: Build and package GUI
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -eu
+          mkdir -p dist
+          make SHELL=bash gui PLATFORM="${PLATFORM}" ARCH="${ARCH}" BUILD_NAME="${VERSION}" BUILD_NUMBER="${BUILD_NUMBER}"
+          case "${PLATFORM}" in
+            linux)
+              cp "dist/gui/linux/${ARCH}/dlbits-gui_${VERSION}_linux_${ARCH}.AppImage" "dist/dlbits-gui_${VERSION}_linux_${ARCH}.AppImage"
+              ;;
+            windows)
+              inno_arch="x64compatible"
+              if [ "${ARCH}" = "arm64" ]; then
+                inno_arch="arm64"
+              fi
+              MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "C:/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+                "/DAppVersion=${VERSION}" \
+                "/DInnoArch=${inno_arch}" \
+                "/DSourceDir=$(cygpath -aw "dist/gui/windows/${ARCH}")" \
+                "/DOutputDir=$(cygpath -aw dist)" \
+                "/DOutputBaseFilename=dlbits-gui_${VERSION}_windows_${ARCH}-setup" \
+                "$(cygpath -aw scripts/bootstrap/windows/installer.iss)"
+              ;;
+            android)
+              cp "dist/gui/android/${ARCH}/dlbits-gui_${VERSION}_android_${ARCH}.apk" "dist/dlbits-gui_${VERSION}_android.apk"
+              ;;
+          esac
+
+      - name: Upload GUI artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}gui-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/dlbits-gui_*
+          retention-days: ${{ inputs.retention_days }}

@@ -1,0 +1,68 @@
+name: 01 - Test and Verify Dev
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-verify-go-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Load dependencies
+        id: deps
+        run: echo "go_version=$(jq -r '.toolchains.go' deps.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.deps.outputs.go_version }}
+
+      - name: Run Go verification gate
+        run: '[ -z "$(gofmt -l .)" ] && ./scripts/verify.sh'
+
+  verify-gui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-verify-gui-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Load dependencies
+        id: deps
+        shell: bash
+        run: |
+          {
+            echo "flutter_version=$(jq -r '.toolchains.flutter' deps.json)"
+            echo "flutter_channel=$(jq -r '.toolchains.flutter_channel' deps.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ steps.deps.outputs.flutter_channel }}
+          flutter-version: ${{ steps.deps.outputs.flutter_version }}
+          cache: true
+
+      - name: Analyze and test Flutter app
+        shell: bash
+        run: make SHELL=bash check
