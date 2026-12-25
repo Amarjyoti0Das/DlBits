@@ -1,0 +1,99 @@
+name: Test Build
+
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve version
+        id: meta
+        run: |
+          set -eu
+          base_version="$(jq -r '.app.version' deps.json)"
+          sha="$(git rev-parse HEAD)"
+          {
+            echo "sha=${sha}"
+            echo "version=${base_version}"
+          } >> "$GITHUB_OUTPUT"
+
+  verify-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Load dependencies
+        id: deps
+        run: echo "go_version=$(jq -r '.toolchains.go' deps.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.deps.outputs.go_version }}
+
+      - name: Run Go verification gate
+        run: '[ -z "$(gofmt -l .)" ] && ./scripts/verify.sh'
+
+  test-go-platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            cmd: go test -race ./...
+          - os: macos-latest
+            cmd: go test -race ./...
+          - os: windows-latest
+            cmd: go test ./...
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Load dependencies
+        id: deps
+        shell: bash
+        run: echo "go_version=$(jq -r '.toolchains.go' deps.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.deps.outputs.go_version }}
+
+      - name: Run Go tests
+        shell: bash
+        run: ${{ matrix.cmd }}
+
+  build:
+    needs: [prepare]
+    uses: ./.github/workflows/_build.yml
+    with:
+      sha: ${{ needs.prepare.outputs.sha }}
+      version: ${{ needs.prepare.outputs.version }}
+      artifact_prefix: test-
+      retention_days: 7

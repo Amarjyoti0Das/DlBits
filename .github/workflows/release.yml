@@ -1,0 +1,190 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Verified commit SHA promoted from test
+        required: false
+        type: string
+      test_run_id:
+        description: Successful test-build.yml run ID to promote artifacts from
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve release target and version
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_SHA: ${{ inputs.commit_sha }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ -n "${INPUT_SHA}" ]; then
+            actual_sha="$(git rev-parse origin/main)"
+            if [ "${actual_sha}" != "${INPUT_SHA}" ]; then
+              printf 'Error: expected %s on origin/main but found %s.\n' "${INPUT_SHA}" "${actual_sha}" >&2
+              exit 1
+            fi
+            sha="${INPUT_SHA}"
+            git checkout --detach "${sha}"
+          else
+            sha="${EVENT_SHA}"
+          fi
+          if [ "${REF_TYPE}" = "tag" ]; then
+            tag="${REF_NAME}"
+            case "${tag}" in
+              v[0-9A-Za-z.+-]*) ;;
+              *) printf 'invalid release tag: %s\n' "${tag}" >&2; exit 1 ;;
+            esac
+            version="${tag#v}"
+          else
+            version="$(jq -r '.app.version' deps.json)"
+            tag="v${version}"
+            case "${tag}" in
+              v[0-9A-Za-z.+-]*) ;;
+              *) printf 'invalid release version in deps.json: %s\n' "${version}" >&2; exit 1 ;;
+            esac
+          fi
+          {
+            echo "sha=${sha}"
+            echo "tag=${tag}"
+            echo "version=${version}"
+          } >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    if: inputs.commit_sha == ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Load dependencies
+        id: deps
+        run: echo "go_version=$(jq -r '.toolchains.go' deps.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.deps.outputs.go_version }}
+
+      - name: Run verification gate
+        run: '[ -z "$(gofmt -l .)" ] && ./scripts/verify.sh'
+
+  build:
+    needs: [prepare, verify]
+    if: always() && inputs.test_run_id == '' && needs.prepare.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped')
+    uses: ./.github/workflows/_build.yml
+    with:
+      sha: ${{ needs.prepare.outputs.sha }}
+      version: ${{ needs.prepare.outputs.version }}
+      retention_days: 90
+
+  release:
+    needs: [prepare, build]
+    if: always() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - name: Update release tag
+        if: github.ref_type != 'tag'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -eu
+          git tag -f "${TAG}" "${SHA}"
+          git push origin "refs/tags/${TAG}" --force
+
+      - name: Download built artifacts from this run
+        if: inputs.test_run_id == ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "*"
+          merge-multiple: true
+          path: dist
+
+      - name: Download verified artifacts from test run
+        if: inputs.test_run_id != ''
+        env:
+          TEST_RUN_ID: ${{ inputs.test_run_id }}
+        run: |
+          set -eu
+          case "${TEST_RUN_ID}" in
+            ''|*[!0-9]*)
+              printf 'invalid test_run_id: %s\n' "${TEST_RUN_ID}" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Fetch verified artifacts from test run
+        if: inputs.test_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.test_run_id }}
+          pattern: "test-*"
+          merge-multiple: true
+          path: dist
+
+      - name: Generate checksums
+        run: |
+          set -eu
+          shopt -s nullglob
+          cd dist
+          files=(dlbits_* dlbits-gui_*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no release artifacts found in dist/" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > checksums.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -eu
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* --title "${TAG}" --target "${SHA}" --generate-notes
+          fi

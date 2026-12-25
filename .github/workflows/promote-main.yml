@@ -1,0 +1,62 @@
+name: Promote Test to Main
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  promote-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Verify source branch is test
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          set -eu
+          if [ "${REF}" != "refs/heads/test" ]; then
+            printf 'error: run this workflow from the test branch (got %s)\n' "${REF}" >&2
+            exit 1
+          fi
+
+      - name: Verify test build passed for commit
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          result="$(gh run list --workflow test-build.yml --branch test --commit "${SHA}" --status completed --limit 1 --json databaseId,conclusion --jq '.[0] | "\(.databaseId) \(.conclusion)"')"
+          run_id="${result%% *}"
+          conclusion="${result#* }"
+          if [ -z "${run_id}" ] || [ "${run_id}" = "null" ] || [ "${conclusion}" != "success" ]; then
+            printf 'error: no successful test-build.yml run found for %s (got: %s)\n' "${SHA}" "${result:-none}" >&2
+            exit 1
+          fi
+          echo "test_run_id=${run_id}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout test commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fast-forward main to test
+        env:
+          SHA: ${{ github.sha }}
+        run: git push origin "${SHA}:refs/heads/main"
+
+      - name: Dispatch main release workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_SHA: ${{ github.sha }}
+          TEST_RUN_ID: ${{ steps.check.outputs.test_run_id }}
+        run: gh workflow run release.yml --ref main -f "commit_sha=${COMMIT_SHA}" -f "test_run_id=${TEST_RUN_ID}"
