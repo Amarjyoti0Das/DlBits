@@ -1,32 +1,36 @@
 package storage
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/Amarjyoti0Das/DlBits/internal/core"
 )
 
-const maxHistoryFileBytes int64 = 32 << 20
+const maxConfigFileBytes int64 = 1 << 20
 
+// Store manages atomic TOML configuration, session files, and safe job file deletion.
 type Store struct {
 	paths Paths
 }
 
+// NewStore creates a Store bound to paths.
 func NewStore(paths Paths) *Store {
 	return &Store{paths: paths}
 }
 
+// Paths returns the resolved filesystem paths used by the store.
 func (s *Store) Paths() Paths {
 	return s.paths
 }
 
-const maxConfigFileBytes int64 = 1 << 20
-
+// LoadConfig loads and validates config.toml, returning DefaultConfig if the file does not exist.
 func (s *Store) LoadConfig() (core.Config, error) {
 	cfg := core.DefaultConfig(s.paths.DefaultDownloadDir)
 	data, err := ReadBoundedFile(s.paths.ConfigFile, maxConfigFileBytes, fmt.Sprintf("config %q", s.paths.ConfigFile))
@@ -36,82 +40,34 @@ func (s *Store) LoadConfig() (core.Config, error) {
 		}
 		return core.Config{}, err
 	}
-
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return core.Config{}, fmt.Errorf("parse config %q: %w", s.paths.ConfigFile, err)
 	}
-	if strings.TrimSpace(cfg.DownloadDir) == "" {
-		cfg.DownloadDir = s.paths.DefaultDownloadDir
-	}
+	cfg = core.NormalizeConfig(cfg, s.paths.DefaultDownloadDir)
 	if err := core.ValidateConfig(cfg); err != nil {
 		return core.Config{}, fmt.Errorf("invalid config %q: %w", s.paths.ConfigFile, err)
 	}
 	return cfg, nil
 }
 
+// SaveConfig validates and atomically writes config.toml with parent-dir fsync.
 func (s *Store) SaveConfig(cfg core.Config) error {
+	cfg = core.NormalizeConfig(cfg, s.paths.DefaultDownloadDir)
+	cfg.SchemaVersion = core.ConfigSchemaVersion
 	if err := core.ValidateConfig(cfg); err != nil {
 		return fmt.Errorf("invalid config: %w", err)
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	data, err := toml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
-	data = append(data, '\n')
-	if err := writeFileAtomic(s.paths.ConfigFile, data); err != nil {
+	if err := WriteFileAtomic(s.paths.ConfigFile, data); err != nil {
 		return fmt.Errorf("save config %q: %w", s.paths.ConfigFile, err)
 	}
 	return nil
 }
 
-func (s *Store) LoadHistory() ([]core.Download, error) {
-	data, err := ReadBoundedFile(s.paths.HistoryFile, maxHistoryFileBytes, "history")
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return []core.Download{}, nil
-		}
-		return nil, fmt.Errorf("read history %q: %w", s.paths.HistoryFile, err)
-	}
-
-	var items []core.Download
-	if err := json.Unmarshal(data, &items); err != nil {
-		return nil, fmt.Errorf("parse history %q: %w", s.paths.HistoryFile, err)
-	}
-	if items == nil {
-		return []core.Download{}, nil
-	}
-	filtered := make([]core.Download, 0, len(items))
-	for _, item := range items {
-		if item.ExternalOnly || strings.TrimSpace(item.ID) == "" {
-			continue
-		}
-		item.Title = core.SanitizeText(item.Title)
-		item.ErrorMessage = core.SanitizeText(item.ErrorMessage)
-		item.Progress = core.ClampProgress(item.Progress)
-		filtered = append(filtered, item)
-	}
-	return filtered, nil
-}
-
-func (s *Store) SaveHistory(items []core.Download) error {
-	filtered := make([]core.Download, 0, len(items))
-	for _, item := range items {
-		if item.ExternalOnly {
-			continue
-		}
-		filtered = append(filtered, item)
-	}
-	data, err := json.MarshalIndent(filtered, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal history: %w", err)
-	}
-	data = append(data, '\n')
-	if err := writeFileAtomic(s.paths.HistoryFile, data); err != nil {
-		return fmt.Errorf("save history %q: %w", s.paths.HistoryFile, err)
-	}
-	return nil
-}
-
+// EnsureSessionFile creates the aria2 session file if missing.
 func (s *Store) EnsureSessionFile() error {
 	sessionDir := filepath.Dir(s.paths.SessionFile)
 	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
@@ -121,13 +77,13 @@ func (s *Store) EnsureSessionFile() error {
 	if err != nil {
 		return fmt.Errorf("ensure session file %q: %w", s.paths.SessionFile, err)
 	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close session file %q: %w", s.paths.SessionFile, err)
-	}
-	return nil
+	return f.Close()
 }
 
-func (s *Store) DeleteJobFiles(dir string, files []string) error {
+// DeleteJobFiles safely removes tracked files and sidecars within dir.
+// It removes jobDir itself ONLY when ownsDir is true, preventing accidental deletion
+// of shared download directories such as ~/Downloads/Movies.
+func (s *Store) DeleteJobFiles(dir string, ownsDir bool, files []string) error {
 	if strings.TrimSpace(dir) == "" {
 		return errors.New("delete job files: directory cannot be empty")
 	}
@@ -219,6 +175,12 @@ func (s *Store) DeleteJobFiles(dir string, files []string) error {
 			}
 		}
 	}
+
+	if ownsDir && len(errs) == 0 {
+		if rmErr := os.RemoveAll(realDir); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("remove owned job dir %q: %w", realDir, rmErr))
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -284,7 +246,9 @@ func resolveSafeDeleteTarget(absDir, realDir, candidate string) (string, bool, e
 	return resolvedCandidate, true, nil
 }
 
-func writeFileAtomic(targetPath string, data []byte) error {
+// WriteFileAtomic writes data via a 0600 temp file, fsyncs it, renames it into place,
+// and fsyncs the parent directory on POSIX systems for crash durability.
+func WriteFileAtomic(targetPath string, data []byte) error {
 	dir := filepath.Dir(targetPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create directory %q: %w", dir, err)
@@ -318,6 +282,12 @@ func writeFileAtomic(targetPath string, data []byte) error {
 	}
 	if err := os.Rename(tmpPath, targetPath); err != nil {
 		return fmt.Errorf("rename temp file: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		if df, openErr := os.Open(dir); openErr == nil {
+			_ = df.Sync()
+			_ = df.Close()
+		}
 	}
 	committed = true
 	return nil

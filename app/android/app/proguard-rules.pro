@@ -1,0 +1,7 @@
+-keep class com.yausername.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-keep class org.apache.commons.** { *; }
+-keep class kotlin.Metadata { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
+-dontwarn com.fasterxml.jackson.**
+-dontwarn org.apache.commons.**

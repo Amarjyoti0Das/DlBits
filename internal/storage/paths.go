@@ -9,14 +9,20 @@ import (
 	"github.com/Amarjyoti0Das/DlBits/internal/core"
 )
 
+// Paths holds all XDG configuration, data, and runtime filesystem locations for DlBits.
 type Paths struct {
 	ConfigFile         string
 	DataDir            string
-	HistoryFile        string
+	DBFile             string
 	SessionFile        string
+	RuntimeDir         string
+	LockFile           string
+	SocketPath         string
+	RuntimeStateFile   string
 	DefaultDownloadDir string
 }
 
+// ResolvePaths resolves XDG-compliant paths with an optional config.toml override.
 func ResolvePaths(configOverride string) (Paths, error) {
 	home, homeErr := os.UserHomeDir()
 	if homeErr != nil {
@@ -36,7 +42,7 @@ func ResolvePaths(configOverride string) (Paths, error) {
 		if err != nil {
 			return Paths{}, fmt.Errorf("resolve config directory: %w", err)
 		}
-		configFile = filepath.Join(configBase, core.AppDirName, "config.json")
+		configFile = filepath.Join(configBase, core.AppDirName, "config.toml")
 	}
 
 	dataBase, err := resolveXDGBase("XDG_DATA_HOME", home, filepath.Join(".local", "share"), homeErr)
@@ -44,6 +50,11 @@ func ResolvePaths(configOverride string) (Paths, error) {
 		return Paths{}, fmt.Errorf("resolve data directory: %w", err)
 	}
 	dataDir := filepath.Join(dataBase, core.AppDirName)
+
+	runtimeDir := filepath.Join(dataDir, "run")
+	if raw := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); raw != "" && filepath.IsAbs(raw) {
+		runtimeDir = filepath.Join(filepath.Clean(raw), core.AppDirName)
+	}
 
 	var defaultDownloadDir string
 	if home != "" {
@@ -59,8 +70,12 @@ func ResolvePaths(configOverride string) (Paths, error) {
 	return Paths{
 		ConfigFile:         configFile,
 		DataDir:            dataDir,
-		HistoryFile:        filepath.Join(dataDir, "history.json"),
+		DBFile:             filepath.Join(dataDir, "dlbits.db"),
 		SessionFile:        filepath.Join(dataDir, "aria2.session"),
+		RuntimeDir:         runtimeDir,
+		LockFile:           filepath.Join(runtimeDir, "daemon.lock"),
+		SocketPath:         filepath.Join(runtimeDir, "daemon.sock"),
+		RuntimeStateFile:   filepath.Join(runtimeDir, "daemon.json"),
 		DefaultDownloadDir: defaultDownloadDir,
 	}, nil
 }

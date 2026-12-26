@@ -6,19 +6,7 @@ import (
 	"os"
 )
 
-func IsRegularFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
-}
-
-func RegularFileSize(path string) int64 {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return 0
-	}
-	return info.Size()
-}
-
+// ReadBoundedFile reads a regular file up to maxBytes, returning an error if larger.
 func ReadBoundedFile(path string, maxBytes int64, label string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {

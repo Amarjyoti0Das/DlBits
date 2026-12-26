@@ -1,10 +1,10 @@
 {
   "app": {
-    "version": "0.1.0",
+    "version": "1.0.0",
     "build_number": "1"
   },
   "toolchains": {
-    "go": "1.24.4",
+    "go": "1.26.0",
     "flutter": "3.50.4",
     "flutter_channel": "stable",
     "java": "25",
@@ -21,9 +21,15 @@
     "android_youtubedl": "0.18.1"
   },
   "go_direct_deps": [
-    "github.com/charmbracelet/bubbles",
-    "github.com/charmbracelet/bubbletea",
-    "github.com/charmbracelet/lipgloss"
+    "charm.land/bubbles/v2",
+    "charm.land/bubbletea/v2",
+    "charm.land/lipgloss/v2",
+    "github.com/coder/websocket",
+    "github.com/oklog/ulid/v2",
+    "github.com/pelletier/go-toml/v2",
+    "github.com/spf13/cobra",
+    "gopkg.in/yaml.v3",
+    "modernc.org/sqlite"
   ],
   "packages": {
     "apt_base": [

@@ -1,0 +1,117 @@
+openapi: 3.1.0
+info:
+  title: DlBits API
+  version: 1.0.0
+  description: Canonical HTTP/JSON and Delta SSE protocol for DlBits clients.
+servers:
+  - url: http://127.0.0.1:7654/api/v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Return daemon health, version, and engine statuses.
+  /health/refresh:
+    post:
+      operationId: refreshHealth
+      summary: Re-probe yt-dlp and ffmpeg availability.
+  /themes:
+    get:
+      operationId: getThemes
+      summary: Return canonical theme ordering and light/dark palettes.
+  /classify:
+    post:
+      operationId: classifyInput
+      summary: Classify a single URL, magnet, torrent, metalink, or batch input.
+  /config:
+    get:
+      operationId: getConfig
+      summary: Return current config with secrets masked.
+    patch:
+      operationId: patchConfig
+      summary: Apply a partial config update.
+  /jobs:
+    get:
+      operationId: listJobs
+      summary: List all jobs with aggregate stats.
+    post:
+      operationId: addJobs
+      summary: Enqueue one or more downloads.
+  /jobs/{id}:
+    get:
+      operationId: getJob
+      summary: Return a single job by ULID.
+    delete:
+      operationId: deleteJob
+      summary: Remove a job and optionally delete its tracked files.
+  /jobs/{id}/pause:
+    post:
+      operationId: pauseJob
+      summary: Pause a job.
+  /jobs/{id}/resume:
+    post:
+      operationId: resumeJob
+      summary: Resume a paused job.
+  /jobs/{id}/cancel:
+    post:
+      operationId: cancelJob
+      summary: Cancel a job.
+  /jobs/{id}/retry:
+    post:
+      operationId: retryJob
+      summary: Retry a failed or canceled job in place.
+  /jobs/{id}/priority:
+    post:
+      operationId: setJobPriority
+      summary: Adjust queued job priority by delta.
+  /jobs/{id}/logs:
+    get:
+      operationId: getJobLogs
+      summary: Fetch buffered log entries since a sequence number.
+  /jobs/retry-all:
+    post:
+      operationId: retryAllJobs
+      summary: Retry all failed and canceled jobs.
+  /jobs/clear:
+    post:
+      operationId: clearJobs
+      summary: Clear finished jobs by scope (completed, failed, all).
+  /probe/media:
+    post:
+      operationId: probeMedia
+      summary: Probe available yt-dlp formats for a media URL.
+  /probe/direct:
+    post:
+      operationId: probeDirect
+      summary: Probe filename and size for HTTP, magnet, or torrent sources.
+  /capture:
+    post:
+      operationId: captureDownload
+      summary: Browser-extension and bookmarklet friendly enqueue endpoint.
+  /events:
+    get:
+      operationId: streamEvents
+      summary: Delta SSE stream supporting Last-Event-ID replay.
+  /daemon/shutdown:
+    post:
+      operationId: shutdownDaemon
+      summary: Gracefully shut down the daemon process.
+components:
+  bounds:
+    max_concurrent_min: 1
+    max_concurrent_max: 32
+    aria2_split_min: 1
+    aria2_split_max: 64
+    aria2_conn_min: 1
+    aria2_conn_max: 16
+    default_idle_exit_seconds: 300
+    default_max_concurrent: 3
+    default_aria2_split: 8
+    default_aria2_conn: 8
+    default_audio_format: mp3
+    ytdlp_max_age_days: 45
+  enums:
+    engine: [auto, aria2, builtin, ytdlp]
+    source_kind: [http, magnet, torrent, metalink, media, batch_file]
+    status: [queued, probing, active, paused, completed, failed, canceled]
+    media_preset: [best, 2160p, 1440p, 1080p, 720p, 480p, 360p, 240p, 144p, audio, custom]
+    audio_format: [mp3, opus, m4a]

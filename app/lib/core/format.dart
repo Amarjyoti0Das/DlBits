@@ -19,13 +19,9 @@ String formatSpeed(int bytesPerSecond) {
   return '${formatBytes(bytesPerSecond)}/s';
 }
 
-String formatEta(int nanoseconds) {
-  if (nanoseconds <= 0) {
+String formatEta(int seconds) {
+  if (seconds <= 0) {
     return '--';
-  }
-  int seconds = nanoseconds ~/ 1000000000;
-  if (seconds < 1) {
-    seconds = 1;
   }
   if (seconds < 60) {
     return '${seconds}s';
@@ -47,9 +43,8 @@ double clampProgress(double value) {
 }
 
 String shortId(String id) {
-  final clean = id.startsWith('aria2:') ? id.substring(6) : id;
-  if (clean.length > 10) {
-    return clean.substring(0, 10);
+  if (id.length > 10) {
+    return id.substring(0, 10);
   }
-  return clean;
+  return id;
 }

@@ -1,0 +1,144 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gocritic
+    - depguard
+  settings:
+    depguard:
+      rules:
+        core_purity:
+          files:
+            - "**/internal/core/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: "os"
+              desc: "internal/core must stay pure stdlib with zero OS I/O"
+            - pkg: "os/exec"
+              desc: "internal/core must stay pure stdlib"
+            - pkg: "io/fs"
+              desc: "internal/core must stay pure stdlib with zero filesystem I/O"
+            - pkg: "syscall"
+              desc: "internal/core must stay pure stdlib"
+            - pkg: "plugin"
+              desc: "internal/core must stay pure stdlib"
+            - pkg: "unsafe"
+              desc: "internal/core must stay pure stdlib"
+            - pkg: "net"
+              desc: "internal/core allows only net/url and net/netip"
+            - pkg: "net/http"
+              desc: "internal/core must not perform network I/O"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/storage"
+              desc: "internal/core must not import storage"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/engine"
+              desc: "internal/core must not import engine"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/app"
+              desc: "internal/core must not import app"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/server"
+              desc: "internal/core must not import server"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/core must not import tui"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/cli"
+              desc: "internal/core must not import cli"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/daemon"
+              desc: "internal/core must not import daemon"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/client"
+              desc: "internal/core must not import client"
+        storage_layer:
+          files:
+            - "**/internal/storage/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/engine"
+              desc: "internal/storage must not import engine"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/app"
+              desc: "internal/storage must not import app"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/server"
+              desc: "internal/storage must not import server"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/storage must not import tui"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/cli"
+              desc: "internal/storage must not import cli"
+        engine_layer:
+          files:
+            - "**/internal/engine/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/storage"
+              desc: "internal/engine must not import storage"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/app"
+              desc: "internal/engine must not import app"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/server"
+              desc: "internal/engine must not import server"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/engine must not import tui"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/cli"
+              desc: "internal/engine must not import cli"
+        app_layer:
+          files:
+            - "**/internal/app/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/server"
+              desc: "internal/app must not import server"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/app must not import tui"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/cli"
+              desc: "internal/app must not import cli"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/daemon"
+              desc: "internal/app must not import daemon"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/client"
+              desc: "internal/app must not import client"
+        server_layer:
+          files:
+            - "**/internal/server/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/server must not import tui"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/cli"
+              desc: "internal/server must not import cli"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/engine"
+              desc: "internal/server must not import engine"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/storage"
+              desc: "internal/server must not import storage"
+        tui_layer:
+          files:
+            - "**/internal/tui/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/app"
+              desc: "internal/tui talks to daemon via internal/client, not internal/app"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/server"
+              desc: "internal/tui must not import server"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/engine"
+              desc: "internal/tui must not import engine"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/storage"
+              desc: "internal/tui must not import storage"
+    gocritic:
+      enabled-tags:
+        - diagnostic
+      disabled-checks:
+        - commentFormatting
+    errcheck:
+      check-type-assertions: false
+      check-blank: false
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gocritic
+          - depguard
+      - path: internal/api/gen/
+        linters:
+          - all
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

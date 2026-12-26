@@ -1,25 +1,37 @@
 # AGENTS.md
 
-Entrypoint for contributors and AI coding agents working in **DlBits**.
+Entrypoint for AI coding agents and contributors working in **DlBits**.
 
-Read [`.agents/GUIDE.md`](.agents/GUIDE.md) first, then open only the guide or skill for your task. Keep docs synchronized with code.
+## Guidance & Routing
 
-## Core Invariants
+Read [`.agents/GUIDE.md`](.agents/GUIDE.md) before editing, then load only the domain guide(s) and skill(s) for your task.
 
-Invariants tagged `[enforced]` are checked automatically by `cmd/hygiene` in `./scripts/verify.sh`.
+## Engineering Invariants
 
-- **Strict layer isolation `[enforced]`:** `internal/core` stays pure stdlib with zero external I/O and acyclic imports across all packages.
-- **Zero comments & clean text `[enforced]`:** No Go comments (except `//go:embed` and `//go:build` directives), shell comments (line-1 shebang allowed), PowerShell comments, HTML comments, `init()` outside tests, em dashes, HTML entities, control chars, CRLF, or invalid UTF-8.
-- **Minimal dependencies `[enforced]`:** Approved `go.mod` direct deps and pinned toolchain/app versions live in [`deps.json`](deps.json). Never add third-party dependencies unless asked.
-- **Simplicity first & zero hardcoding:** Never hardcode colors, radii, labels, versions, or duplicated constants. Always reference single sources of truth (`internal/core/themes.json`, `deps.json`, `DlBitsRadii`, `DlBitsSemanticColors`, `DlBitsMotion`, `core.ClassifyInput`, `core.ShortID`, `core.IsLoopbackHost`) and shared widgets so changes propagate everywhere. Prefer flat packages and direct imports over thin wrappers or barrels.
-- **No import-time side effects & explicit config:** Never mutate filesystem, env, network, processes, or checked-in config during import, build, or test.
-- **Safe dynamic lookups:** Guard dynamic map lookups with comma-ok checks or safe primitives.
-- **TUI is primary; keep cross-client parity:** Align TUI, API, desktop GUI, and Android GUI workflows, labels, search fields, and semantics in the same task.
-- **High-signal tests only:** Cover non-trivial pure logic, safety invariants, and core end-to-end flows. Avoid duplicate tests and brittle UI implementation assertions.
+Rules tagged `verify.sh enforces` are machine-checked; follow the rest by review without waiting for a failing check.
 
-## Verification & Safety
+- **Separation of concerns:** Keep pure core (`internal/core`), storage (`internal/storage`), engines (`internal/engine/{aria2,builtin,ytdlp,procutil}`), orchestrator (`internal/app`), server (`internal/server`), daemon (`internal/daemon`), client (`internal/client`), CLI (`internal/cli`), TUI (`internal/tui`), and Flutter GUI (`app/`) strictly layered (`.golangci.yml` `depguard` and `verify.sh` enforce acyclic boundaries and zero OS/FS/network I/O in `internal/core`).
+- **Daemon-first single instance:** `dlbits` CLI, Charm TUI, and Flutter GUI are equal clients speaking `/api/v1` + Delta SSE over Unix socket (`0600`), loopback TCP, or TLS with per-launch Bearer auth. `dlb` is a symlink/copy alias resolved via `os.Args[0]`.
+- **Single source of truth for API & themes:** Edit `api/openapi.yaml` and `internal/core/themes.json`, then run `go run ./cmd/genapi` (`verify.sh` enforces drift checks across `internal/api/gen/types.go`, `app/lib/api/gen/{models,client}.dart`, and `app/assets/themes.json`).
+- **Immutable JobID & safe file ownership:** Assign a permanent ULID `JobID` at creation and store mutable backend handles in `EngineRef`. Delete `job.Dir` only when `job.Spec.OwnsDir` is true.
+- **Minimalism & hygiene:** Remove dead code, unused files, and empty directories (`golangci-lint` and `flutter analyze` enforce unused/static checks).
+- **No unrequested dependencies:** Keep `go.mod` and `app/pubspec.yaml` minimal and pinned in `deps.json`; never add packages unless asked.
+- **No em dashes in prose/docs:** Use `-`, `,`, `:`, `;`, or `()` instead.
+- **Clear documentation comments:** Keep code self-explanatory; add concise GoDoc on exported APIs and brief comments only to explain non-obvious invariants.
+- **Modern stable features:** Use stable Go (`1.26.0`), Flutter (`3.50.4`), Dart (`3.14.4`), and SQLite WAL features; no experimental flags.
+- **Required tests only:** Test non-trivial pure logic, storage durability/safety, engine contracts, actor scheduling/concurrency, API/SSE auth & replay, TUI hit-testing/modals, and Flutter state/shell transitions; skip duplicates.
+- **Synchronized docs:** Keep `AGENTS.md`, `.agents/`, `README.md`, and `api/openapi.yaml` aligned when architecture, commands, routes, config fields, or conventions change (see `.agents/ARCHITECTURE.md`).
 
-- **Fast loop:** `go run ./cmd/hygiene && go test ./<pkg>/...`
-- **Pre-finish gate:** `gofmt -w . && ./scripts/verify.sh` (plus `make check` when `app/` changed)
-- **Commit suggestion:** End with `<type>: <summary>`.
-- Never run release/publish commands, `git push`, or destructive git commands unless asked. Never commit secrets/runtime state or hand-edit gitignored generated `app/<platform>` projects (edit `scripts/app_bootstrap.sh` and `scripts/bootstrap/` instead).
+## Verification & Delivery
+
+- **Generate API bindings:** `go run ./cmd/genapi`
+- **Fast loop:** `go test -race ./<pkg>/...` (or `cd app && flutter analyze --no-pub && flutter test --no-pub`)
+- **Pre-finish gate:** `gofmt -w . && ./scripts/verify.sh` (runs `gofmt`, `genapi --check`, `golangci-lint`, `go test -race ./...`, temp-dir `go build ./...`, `flutter analyze`, and `flutter test` without mutating `$GOPATH/bin`)
+- **Cross-compile release TUI targets:** `GOTOOLCHAIN=auto make tui-all`
+- **Commit suggestion:** Include a concise commit message suggestion after modifying files.
+
+## Safety
+
+- Never run `git push`, release commands, or destructive git commands unless explicitly asked.
+- Never commit `.env*`, keystores, tokens, or secrets.
+- Never hand-edit generated files or build caches (`internal/api/gen/`, `app/lib/api/gen/`, `app/assets/themes.json`, `dist/`, `app/build/`, `app/.dart_tool/`, `app/android/.gradle/`, `app/android/local.properties`, `app/linux/flutter/ephemeral/`, `app/windows/flutter/ephemeral/`).

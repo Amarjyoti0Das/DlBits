@@ -26,10 +26,12 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       sha: ${{ steps.meta.outputs.sha }}
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -72,16 +74,22 @@ jobs:
               *) printf 'invalid release version in deps.json: %s\n' "${version}" >&2; exit 1 ;;
             esac
           fi
+          prerelease="false"
+          case "${tag}" in
+            *-*) prerelease="true" ;;
+          esac
           {
             echo "sha=${sha}"
             echo "tag=${tag}"
             echo "version=${version}"
+            echo "prerelease=${prerelease}"
           } >> "$GITHUB_OUTPUT"
 
   verify:
     needs: prepare
     if: inputs.commit_sha == ''
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -97,6 +105,11 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: ${{ steps.deps.outputs.go_version }}
+
+      - name: Set up golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
 
       - name: Run verification gate
         run: '[ -z "$(gofmt -l .)" ] && ./scripts/verify.sh'
@@ -114,9 +127,12 @@ jobs:
     needs: [prepare, build]
     if: always() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
       actions: read
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout target commit
         uses: actions/checkout@v7
@@ -141,7 +157,7 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Download verified artifacts from test run
+      - name: Validate test run ID
         if: inputs.test_run_id != ''
         env:
           TEST_RUN_ID: ${{ inputs.test_run_id }}
@@ -164,27 +180,142 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Generate checksums
+      - name: Generate deterministic checksums
         run: |
           set -eu
-          shopt -s nullglob
           cd dist
-          files=(dlbits_* dlbits-gui_*)
-          if [ "${#files[@]}" -eq 0 ]; then
+          mapfile -t files < <(LC_ALL=C printf '%s\n' dlbits-tui_* dlbits-gui_* | sort)
+          valid=()
+          for f in "${files[@]}"; do
+            if [ -f "${f}" ]; then
+              valid+=("${f}")
+            fi
+          done
+          if [ "${#valid[@]}" -eq 0 ]; then
             echo "no release artifacts found in dist/" >&2
             exit 1
           fi
-          sha256sum "${files[@]}" > checksums.txt
+          sha256sum "${valid[@]}" > checksums.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+
+      - name: Build release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          set -eu
+          base_url="https://github.com/${GH_REPO}/releases/download/${TAG}"
+          add_os_row() {
+            local platform="$1" pkg="$2"
+            shift 2
+            local links=()
+            while [ "$#" -ge 2 ]; do
+              local arch="$1" file="$2"
+              shift 2
+              if [ -f "dist/${file}" ]; then
+                local size
+                size="$(stat -c%s "dist/${file}" | numfmt --to=iec-i --suffix=B)"
+                links+=("[${arch} (${size})](${base_url}/${file})")
+              fi
+            done
+            if [ "${#links[@]}" -gt 0 ]; then
+              local joined=""
+              for i in "${!links[@]}"; do
+                if [ "${i}" -gt 0 ]; then
+                  joined+=" · "
+                fi
+                joined+="${links[$i]}"
+              done
+              printf '| %s | %s | %s |\n' "${platform}" "${pkg}" "${joined}" >> release-notes.md
+            fi
+          }
+
+          cat > release-notes.md <<EOF
+          ## Downloads
+
+          ### GUI (Desktop & Mobile)
+
+          | Platform | Package | Downloads |
+          | --- | --- | --- |
+          EOF
+          add_os_row "Android" "APK" \
+            "arm64" "dlbits-gui_${VERSION}_android.apk"
+          add_os_row "Linux" "AppImage" \
+            "amd64" "dlbits-gui_${VERSION}_linux_amd64.AppImage"
+          add_os_row "Windows" "Installer" \
+            "amd64" "dlbits-gui_${VERSION}_windows_amd64-setup.exe"
+
+          cat >> release-notes.md <<EOF
+
+          ### TUI (Terminal + CLI + Daemon)
+
+          | Platform | Package | Downloads |
+          | --- | --- | --- |
+          EOF
+          add_os_row "Linux" "tar.gz" \
+            "amd64" "dlbits-tui_${VERSION}_linux_amd64.tar.gz"
+          add_os_row "macOS" "tar.gz" \
+            "arm64" "dlbits-tui_${VERSION}_darwin_arm64.tar.gz"
+          add_os_row "Windows" "zip" \
+            "amd64" "dlbits-tui_${VERSION}_windows_amd64.zip"
+
+          cat >> release-notes.md <<EOF
+
+          ## Quick Install (TUI)
+
+          **Linux / macOS:**
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/${GH_REPO}/${TAG}/scripts/install.sh | sh
+          \`\`\`
+
+          **Windows (PowerShell):**
+          \`\`\`powershell
+          irm https://raw.githubusercontent.com/${GH_REPO}/${TAG}/scripts/install.ps1 | iex
+          \`\`\`
+
+          ## Verify Artifacts
+
+          Download [\`checksums.txt\`](${base_url}/checksums.txt) and verify:
+
+          \`\`\`sh
+          # Verify SHA-256 checksum
+          sha256sum -c checksums.txt --ignore-missing
+
+          # Verify SLSA build provenance (GitHub CLI)
+          gh attestation verify <artifact> --repo ${GH_REPO}
+          \`\`\`
+
+          ## Changelog
+          EOF
+
+          if changelog="$(gh api "repos/${GH_REPO}/releases/generate-notes" -f tag_name="${TAG}" -f target_commitish="${SHA}" --jq '.body' 2>/dev/null)" && [ -n "${changelog}" ]; then
+            printf '\n%s\n' "${changelog}" >> release-notes.md
+          else
+            printf '\nSee commit history for %s (%s).\n' "${TAG}" "${SHA:0:7}" >> release-notes.md
+          fi
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
           SHA: ${{ needs.prepare.outputs.sha }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           set -eu
+          extra_flags=()
+          if [ "${PRERELEASE}" = "true" ]; then
+            extra_flags+=(--prerelease)
+          fi
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" dist/* --clobber
+            gh release edit "${TAG}" --notes-file release-notes.md "${extra_flags[@]}"
           else
-            gh release create "${TAG}" dist/* --title "${TAG}" --target "${SHA}" --generate-notes
+            gh release create "${TAG}" dist/* --title "${TAG}" --target "${SHA}" --notes-file release-notes.md "${extra_flags[@]}"
           fi

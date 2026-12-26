@@ -36,64 +36,38 @@ var defaultBtTrackers = []string{
 	"udp://explodie.org:6969/announce",
 }
 
-type globalOptionSpec struct {
-	key           string
-	value         func(core.Config) string
-	alwaysInclude bool
-	omitAtZero    bool
-}
-
-var globalOptionSpecs = []globalOptionSpec{
-	{key: "dir", value: func(cfg core.Config) string { return strings.TrimSpace(cfg.DownloadDir) }},
-	{key: "max-concurrent-downloads", value: func(cfg core.Config) string {
-		if cfg.MaxConcurrentDownloads <= 0 {
-			return ""
-		}
-		return strconv.Itoa(cfg.MaxConcurrentDownloads)
-	}},
-	{key: "split", value: func(cfg core.Config) string {
-		if cfg.Aria2Split <= 0 {
-			return ""
-		}
-		return strconv.Itoa(cfg.Aria2Split)
-	}},
-	{key: "max-connection-per-server", value: func(cfg core.Config) string {
-		if cfg.Aria2MaxConnPerServer <= 0 {
-			return ""
-		}
-		return strconv.Itoa(cfg.Aria2MaxConnPerServer)
-	}},
-	{key: "max-overall-download-limit", value: func(cfg core.Config) string {
-		limit := strings.TrimSpace(cfg.GlobalDownloadLimit)
-		if limit == "" {
-			return "0"
-		}
-		return limit
-	}, alwaysInclude: true, omitAtZero: true},
-	{key: "max-overall-upload-limit", value: func(cfg core.Config) string {
-		limit := strings.TrimSpace(cfg.GlobalUploadLimit)
-		if limit == "" {
-			return "0"
-		}
-		return limit
-	}, alwaysInclude: true, omitAtZero: true},
-	{key: "user-agent", value: func(cfg core.Config) string {
-		return strings.TrimSpace(cfg.UserAgent)
-	}, alwaysInclude: true},
-	{key: "all-proxy", value: func(cfg core.Config) string {
-		return strings.TrimSpace(cfg.ProxyURL)
-	}, alwaysInclude: true},
-}
-
+// BuildGlobalOptions maps core.Config fields to aria2 global option keys.
 func BuildGlobalOptions(cfg core.Config) map[string]string {
-	opts := make(map[string]string, len(globalOptionSpecs))
-	for _, spec := range globalOptionSpecs {
-		val := spec.value(cfg)
-		if spec.alwaysInclude || val != "" {
-			opts[spec.key] = val
-		}
+	opts := map[string]string{
+		"max-overall-download-limit": normalizeLimit(cfg.General.GlobalDownloadLimit),
+		"max-overall-upload-limit":   normalizeLimit(cfg.General.GlobalUploadLimit),
+		"user-agent":                 strings.TrimSpace(cfg.General.UserAgent),
+		"all-proxy":                  strings.TrimSpace(cfg.General.ProxyURL),
+	}
+	if dir := strings.TrimSpace(cfg.General.DownloadDir); dir != "" {
+		opts["dir"] = dir
+	}
+	if cfg.General.MaxConcurrentDownloads > 0 {
+		opts["max-concurrent-downloads"] = strconv.Itoa(cfg.General.MaxConcurrentDownloads)
+	}
+	if cfg.Aria2.Split > 0 {
+		opts["split"] = strconv.Itoa(cfg.Aria2.Split)
+	}
+	if cfg.Aria2.MaxConnPerServer > 0 {
+		opts["max-connection-per-server"] = strconv.Itoa(cfg.Aria2.MaxConnPerServer)
+	}
+	if cfg.Aria2.SeedTime >= 0 {
+		opts["seed-time"] = strconv.Itoa(cfg.Aria2.SeedTime)
 	}
 	return opts
+}
+
+func normalizeLimit(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "0"
+	}
+	return s
 }
 
 func writeStartConf(secret string) (string, error) {
@@ -134,7 +108,7 @@ func buildStartArgs(cfg core.Config, sessionPath string, port int, confPath stri
 		"--retry-wait=" + httpRetryWaitSec,
 		"--timeout=" + httpTimeoutSec,
 		"--connect-timeout=" + httpConnectTimeoutSec,
-		"--seed-time=0",
+		"--seed-time=" + strconv.Itoa(cfg.Aria2.SeedTime),
 		"--enable-dht=true",
 		"--enable-dht6=true",
 		"--enable-peer-exchange=true",
@@ -156,20 +130,35 @@ func buildStartArgs(cfg core.Config, sessionPath string, port int, confPath stri
 		"--disk-cache=" + diskCacheSize,
 	}
 
-	for _, spec := range globalOptionSpecs {
-		val := spec.value(cfg)
-		if val == "" || (spec.omitAtZero && val == "0") {
-			continue
-		}
-		args = append(args, "--"+spec.key+"="+val)
+	if dir := strings.TrimSpace(cfg.General.DownloadDir); dir != "" {
+		args = append(args, "--dir="+dir)
 	}
-
+	if cfg.General.MaxConcurrentDownloads > 0 {
+		args = append(args, "--max-concurrent-downloads="+strconv.Itoa(cfg.General.MaxConcurrentDownloads))
+	}
+	if cfg.Aria2.Split > 0 {
+		args = append(args, "--split="+strconv.Itoa(cfg.Aria2.Split))
+	}
+	if cfg.Aria2.MaxConnPerServer > 0 {
+		args = append(args, "--max-connection-per-server="+strconv.Itoa(cfg.Aria2.MaxConnPerServer))
+	}
+	if lim := normalizeLimit(cfg.General.GlobalDownloadLimit); lim != "0" {
+		args = append(args, "--max-overall-download-limit="+lim)
+	}
+	if lim := normalizeLimit(cfg.General.GlobalUploadLimit); lim != "0" {
+		args = append(args, "--max-overall-upload-limit="+lim)
+	}
+	if ua := strings.TrimSpace(cfg.General.UserAgent); ua != "" {
+		args = append(args, "--user-agent="+ua)
+	}
+	if proxy := strings.TrimSpace(cfg.General.ProxyURL); proxy != "" {
+		args = append(args, "--all-proxy="+proxy)
+	}
 	if certFile := strings.TrimSpace(os.Getenv("SSL_CERT_FILE")); certFile != "" {
 		if info, err := os.Stat(certFile); err == nil && !info.IsDir() {
 			args = append(args, "--ca-certificate="+certFile)
 		}
 	}
-
 	if sessionPath != "" {
 		dhtPath := filepath.Join(filepath.Dir(sessionPath), "dht.dat")
 		args = append(args,

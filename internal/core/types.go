@@ -1,3 +1,5 @@
+// Package core defines pure domain types, config schema, input classification,
+// formatting helpers, and embedded theme palettes with zero OS or network I/O.
 package core
 
 import (
@@ -7,36 +9,34 @@ import (
 
 const (
 	AppDirName             = "dlbits"
-	Aria2Binary            = "aria2c"
-	YtDlpBinary            = "yt-dlp"
-	FFmpegBinary           = "ffmpeg"
+	APIVersion             = 1
+	ConfigSchemaVersion    = 1
 	BestPresetMaxHeight    = 2160
 	YtDlpMaxAgeDays        = 45
-	Aria2IDPrefix          = "aria2:"
 	DefaultAria2Connection = 8
 	DefaultAudioFormat     = "mp3"
 	MaxBodyBytes           = 1 << 20
-	WatcherMaxLineBytes    = 4096
-	ProgressPrefix         = "DLBITS|"
-	FilePrefix             = "DLBITS_FILE|"
-	PositionCur            = "POS_CUR"
-	PositionSet            = "POS_SET"
-	PositionEnd            = "POS_END"
 	ThemeAuto              = "auto"
+	DefaultIdleExitSeconds = 300
+	DefaultRetentionDays   = 90
+	DefaultMaxHistoryItems = 2000
+	DefaultLogRingSize     = 200
 )
 
-var (
-	AudioFormats = []string{"mp3", "opus", "m4a"}
-)
+// AudioFormats lists supported audio extraction formats for yt-dlp.
+var AudioFormats = []string{"mp3", "opus", "m4a"}
 
+// Engine identifies a download engine backend.
 type Engine string
 
 const (
-	EngineAuto  Engine = "auto"
-	EngineAria2 Engine = "aria2"
-	EngineYtDlp Engine = "ytdlp"
+	EngineAuto    Engine = "auto"
+	EngineAria2   Engine = "aria2"
+	EngineBuiltin Engine = "builtin"
+	EngineYtDlp   Engine = "ytdlp"
 )
 
+// SourceKind classifies the user-provided download input.
 type SourceKind string
 
 const (
@@ -45,8 +45,10 @@ const (
 	SourceTorrentFile  SourceKind = "torrent"
 	SourceMetalinkFile SourceKind = "metalink"
 	SourceMediaURL     SourceKind = "media"
+	SourceBatchFile    SourceKind = "batch_file"
 )
 
+// Status represents the lifecycle state of a download job.
 type Status string
 
 const (
@@ -59,6 +61,22 @@ const (
 	StatusCanceled  Status = "canceled"
 )
 
+// IsOngoing reports whether a job is still waiting, probing, active, or paused.
+func (s Status) IsOngoing() bool {
+	return s == StatusQueued || s == StatusProbing || s == StatusActive || s == StatusPaused
+}
+
+// IsRunning reports whether a job is currently active or probing.
+func (s Status) IsRunning() bool {
+	return s == StatusActive || s == StatusProbing
+}
+
+// IsTerminal reports whether a job has reached a final state.
+func (s Status) IsTerminal() bool {
+	return s == StatusCompleted || s == StatusFailed || s == StatusCanceled
+}
+
+// MediaPreset identifies a yt-dlp quality preset.
 type MediaPreset string
 
 const (
@@ -75,6 +93,7 @@ const (
 	PresetCustom MediaPreset = "custom"
 )
 
+// MediaOptions holds yt-dlp-specific download options for a job.
 type MediaOptions struct {
 	Preset             MediaPreset `json:"preset"`
 	FormatID           string      `json:"format_id,omitempty"`
@@ -83,66 +102,113 @@ type MediaOptions struct {
 	Subtitles          bool        `json:"subtitles,omitempty"`
 	UseAria2Downloader bool        `json:"use_aria2_downloader,omitempty"`
 	CookiesFile        string      `json:"cookies_file,omitempty"`
-	OutputName         string      `json:"output_name,omitempty"`
 }
 
+// Subfile describes an individual file or stream entry inside a multi-file job.
 type Subfile struct {
-	ID             string        `json:"id"`
-	Title          string        `json:"title"`
-	Kind           string        `json:"kind,omitempty"`
-	TotalBytes     int64         `json:"total_bytes"`
-	CompletedBytes int64         `json:"completed_bytes"`
-	DownloadSpeed  int64         `json:"download_speed"`
-	ETA            time.Duration `json:"eta"`
-	Progress       float64       `json:"progress"`
-	Status         Status        `json:"status"`
+	ID             string  `json:"id"`
+	Title          string  `json:"title"`
+	Kind           string  `json:"kind,omitempty"`
+	TotalBytes     int64   `json:"total_bytes"`
+	CompletedBytes int64   `json:"completed_bytes"`
+	DownloadSpeed  int64   `json:"download_speed"`
+	ETASeconds     int64   `json:"eta_seconds"`
+	Progress       float64 `json:"progress"`
+	Status         Status  `json:"status"`
 }
 
-type Download struct {
-	ID             string        `json:"id"`
-	ExternalID     string        `json:"external_id,omitempty"`
-	Source         string        `json:"source"`
-	SourceKind     SourceKind    `json:"source_kind"`
-	Engine         Engine        `json:"engine"`
-	Title          string        `json:"title"`
-	Dir            string        `json:"dir"`
-	Files          []string      `json:"files,omitempty"`
-	Subfiles       []Subfile     `json:"subfiles,omitempty"`
-	TotalBytes     int64         `json:"total_bytes"`
-	CompletedBytes int64         `json:"completed_bytes"`
-	DownloadSpeed  int64         `json:"download_speed"`
-	UploadSpeed    int64         `json:"upload_speed"`
-	ETA            time.Duration `json:"eta"`
-	Connections    int           `json:"connections"`
-	Seeders        int           `json:"seeders"`
-	Peers          int           `json:"peers"`
-	Progress       float64       `json:"progress"`
-	IsMerging      bool          `json:"is_merging,omitempty"`
-	MergeProgress  *float64      `json:"merge_progress,omitempty"`
-	PlaylistIndex  int           `json:"playlist_index,omitempty"`
-	PlaylistCount  int           `json:"playlist_count,omitempty"`
-	Status         Status        `json:"status"`
-	ErrorMessage   string        `json:"error_message,omitempty"`
-	Media          MediaOptions  `json:"media"`
-	AddedAt        time.Time     `json:"added_at"`
-	UpdatedAt      time.Time     `json:"updated_at"`
-	LogTail        []string      `json:"log_tail,omitempty"`
-	ExternalOnly   bool          `json:"-"`
-	FollowedBy     []string      `json:"-"`
+// JobSpec captures immutable/user-specified metadata for a download job.
+type JobSpec struct {
+	Source       string       `json:"source"`
+	SourceKind   SourceKind   `json:"source_kind"`
+	Engine       Engine       `json:"engine"`
+	Dir          string       `json:"dir"`
+	OwnsDir      bool         `json:"owns_dir"`
+	OutputName   string       `json:"output_name,omitempty"`
+	Category     string       `json:"category,omitempty"`
+	ExternalOnly bool         `json:"external_only,omitempty"`
+	Media        MediaOptions `json:"media"`
 }
 
+// JobProgress captures volatile runtime transfer metrics for a job.
+type JobProgress struct {
+	TotalBytes     int64     `json:"total_bytes"`
+	CompletedBytes int64     `json:"completed_bytes"`
+	DownloadSpeed  int64     `json:"download_speed"`
+	UploadSpeed    int64     `json:"upload_speed"`
+	ETASeconds     int64     `json:"eta_seconds"`
+	Progress       float64   `json:"progress"`
+	Connections    int       `json:"connections"`
+	Seeders        int       `json:"seeders"`
+	IsMerging      bool      `json:"is_merging,omitempty"`
+	MergeProgress  *float64  `json:"merge_progress,omitempty"`
+	PlaylistIndex  int       `json:"playlist_index,omitempty"`
+	PlaylistCount  int       `json:"playlist_count,omitempty"`
+	Subfiles       []Subfile `json:"subfiles,omitempty"`
+}
+
+// SegmentState tracks byte-range progress for segmented builtin HTTP downloads.
+type SegmentState struct {
+	Start      int64 `json:"start"`
+	End        int64 `json:"end"`
+	Downloaded int64 `json:"downloaded"`
+}
+
+// ResumeMeta stores engine-agnostic HTTP/transfer resume metadata persisted in SQLite.
+type ResumeMeta struct {
+	ETag         string         `json:"etag,omitempty"`
+	LastModified string         `json:"last_modified,omitempty"`
+	AcceptRanges bool           `json:"accept_ranges,omitempty"`
+	TotalBytes   int64          `json:"total_bytes,omitempty"`
+	TempPath     string         `json:"temp_path,omitempty"`
+	FinalPath    string         `json:"final_path,omitempty"`
+	Segments     []SegmentState `json:"segments,omitempty"`
+}
+
+// Job represents a single download managed by DlBits.
+// ID is an immutable ULID assigned once at creation; EngineRef holds the mutable backend handle (e.g. aria2 GID).
+type Job struct {
+	ID             string      `json:"id"`
+	EngineRef      string      `json:"engine_ref,omitempty"`
+	Status         Status      `json:"status"`
+	Title          string      `json:"title"`
+	Files          []string    `json:"files,omitempty"`
+	ErrorMessage   string      `json:"error_message,omitempty"`
+	Priority       int         `json:"priority"`
+	CanDeleteFiles bool        `json:"can_delete_files"`
+	AddedAt        time.Time   `json:"added_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
+	Spec           JobSpec     `json:"spec"`
+	Progress       JobProgress `json:"progress"`
+	ResumeMeta     ResumeMeta  `json:"-"`
+}
+
+// LogEntry represents one sequenced log line emitted by a job's engine.
+type LogEntry struct {
+	Seq  uint64    `json:"seq"`
+	Time time.Time `json:"time"`
+	Line string    `json:"line"`
+}
+
+// EngineStatus describes availability and diagnostics for a single external or built-in engine.
+type EngineStatus struct {
+	Available bool   `json:"available"`
+	External  bool   `json:"external,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Outdated  bool   `json:"outdated,omitempty"`
+	Message   string `json:"message,omitempty"`
+}
+
+// EngineHealth aggregates health across all download engines and runtime subsystems.
 type EngineHealth struct {
-	Aria2Available  bool   `json:"aria2_available"`
-	Aria2External   bool   `json:"aria2_external"`
-	Aria2Message    string `json:"aria2_message"`
-	YtDlpAvailable  bool   `json:"ytdlp_available"`
-	YtDlpMessage    string `json:"ytdlp_message"`
-	YtDlpOutdated   bool   `json:"ytdlp_outdated,omitempty"`
-	FFmpegAvailable bool   `json:"ffmpeg_available"`
-	FFmpegMessage   string `json:"ffmpeg_message"`
-	HistoryWarning  string `json:"history_warning"`
+	Aria2          EngineStatus `json:"aria2"`
+	Builtin        EngineStatus `json:"builtin"`
+	YtDlp          EngineStatus `json:"ytdlp"`
+	FFmpeg         EngineStatus `json:"ffmpeg"`
+	StorageWarning string       `json:"storage_warning,omitempty"`
 }
 
+// IsYtDlpOutdated reports whether a calendar-versioned yt-dlp release is older than maxAgeDays.
 func IsYtDlpOutdated(version string, now time.Time, maxAgeDays int) bool {
 	v := strings.TrimSpace(version)
 	if len(v) < 10 {
@@ -158,15 +224,29 @@ func IsYtDlpOutdated(version string, now time.Time, maxAgeDays int) bool {
 	return now.UTC().Sub(t) > time.Duration(maxAgeDays)*24*time.Hour
 }
 
-type GlobalStats struct {
-	DownloadSpeed  int64 `json:"download_speed"`
-	UploadSpeed    int64 `json:"upload_speed"`
-	ActiveCount    int   `json:"active_count"`
-	QueuedCount    int   `json:"queued_count"`
-	CompletedCount int   `json:"completed_count"`
-	FailedCount    int   `json:"failed_count"`
+// TabCounts provides canonical per-tab counters so TUI and GUI badges never drift.
+type TabCounts struct {
+	All       int `json:"all"`
+	Running   int `json:"running"`
+	Pending   int `json:"pending"`
+	Completed int `json:"completed"`
+	Failed    int `json:"failed"`
 }
 
+// GlobalStats summarizes live aggregate transfer rates and job counts.
+type GlobalStats struct {
+	DownloadSpeed  int64     `json:"download_speed"`
+	UploadSpeed    int64     `json:"upload_speed"`
+	ActiveCount    int       `json:"active_count"`
+	QueuedCount    int       `json:"queued_count"`
+	PausedCount    int       `json:"paused_count"`
+	CompletedCount int       `json:"completed_count"`
+	FailedCount    int       `json:"failed_count"`
+	CanceledCount  int       `json:"canceled_count"`
+	Tabs           TabCounts `json:"tabs"`
+}
+
+// MediaFormat describes one selectable stream format returned by yt-dlp probing.
 type MediaFormat struct {
 	FormatID   string  `json:"format_id"`
 	Ext        string  `json:"ext"`
@@ -181,6 +261,7 @@ type MediaFormat struct {
 	FormatNote string  `json:"format_note"`
 }
 
+// ProbeResult contains metadata and available formats from yt-dlp probing.
 type ProbeResult struct {
 	Title      string        `json:"title"`
 	Ext        string        `json:"ext"`
@@ -190,31 +271,31 @@ type ProbeResult struct {
 	Formats    []MediaFormat `json:"formats"`
 }
 
+// DirectMetadata contains filename and content-length metadata for HTTP/magnet/torrent sources.
+type DirectMetadata struct {
+	FileName string `json:"file_name,omitempty"`
+	Size     int64  `json:"size,omitempty"`
+}
+
+// AddRequest represents a request to enqueue one or more downloads.
 type AddRequest struct {
-	Input                 string
-	Dir                   string
-	Engine                Engine
-	Media                 MediaOptions
-	UseAria2DownloaderSet bool
-	SubtitlesSet          bool
-	DisallowLocalPaths    bool
+	Input              string
+	Dir                string
+	Engine             Engine
+	OutputName         string
+	Category           string
+	Media              MediaOptions
+	UseAria2Set        *bool
+	SubtitlesSet       *bool
+	PlaylistSet        *bool
+	DisallowLocalPaths bool
 }
 
-type YtDlpProgress struct {
-	Status          string
-	DownloadedBytes int64
-	TotalBytes      int64
-	Speed           int64
-	ETA             time.Duration
-	PlaylistIndex   int
-	PlaylistCount   int
-	Title           string
-	Progress        float64
-}
-
+// Classification describes the parsed result of user input before submission.
 type Classification struct {
 	Valid         bool       `json:"valid"`
 	IsBatch       bool       `json:"is_batch,omitempty"`
+	IsBatchFile   bool       `json:"is_batch_file,omitempty"`
 	Items         []string   `json:"items,omitempty"`
 	SourceKind    SourceKind `json:"source_kind,omitempty"`
 	Engine        Engine     `json:"engine,omitempty"`
@@ -222,59 +303,24 @@ type Classification struct {
 	Error         string     `json:"error,omitempty"`
 }
 
-type DirectMetadata struct {
-	FileName string `json:"file_name,omitempty"`
-	Size     int64  `json:"size,omitempty"`
+// YtDlpProgress holds parsed fields from a structured yt-dlp progress template line.
+type YtDlpProgress struct {
+	Status          string
+	DownloadedBytes int64
+	TotalBytes      int64
+	Speed           int64
+	ETASeconds      int64
+	PlaylistIndex   int
+	PlaylistCount   int
+	Title           string
+	Progress        float64
 }
 
-func DownloadFieldsEqualIgnoringLogs(a, b Download) bool {
-	if a.ID != b.ID ||
-		a.ExternalID != b.ExternalID ||
-		a.Source != b.Source ||
-		a.SourceKind != b.SourceKind ||
-		a.Engine != b.Engine ||
-		a.Title != b.Title ||
-		a.Dir != b.Dir ||
-		a.TotalBytes != b.TotalBytes ||
-		a.CompletedBytes != b.CompletedBytes ||
-		a.DownloadSpeed != b.DownloadSpeed ||
-		a.UploadSpeed != b.UploadSpeed ||
-		a.ETA != b.ETA ||
-		a.Connections != b.Connections ||
-		a.Seeders != b.Seeders ||
-		a.Peers != b.Peers ||
-		a.Progress != b.Progress ||
-		a.IsMerging != b.IsMerging ||
-		a.PlaylistIndex != b.PlaylistIndex ||
-		a.PlaylistCount != b.PlaylistCount ||
-		a.Status != b.Status ||
-		a.ErrorMessage != b.ErrorMessage ||
-		a.Media != b.Media ||
-		!a.AddedAt.Equal(b.AddedAt) ||
-		a.ExternalOnly != b.ExternalOnly {
-		return false
-	}
-	if (a.MergeProgress == nil) != (b.MergeProgress == nil) {
-		return false
-	}
-	if a.MergeProgress != nil && *a.MergeProgress != *b.MergeProgress {
-		return false
-	}
-	if len(a.Files) != len(b.Files) {
-		return false
-	}
-	for i := range a.Files {
-		if a.Files[i] != b.Files[i] {
-			return false
-		}
-	}
-	if len(a.Subfiles) != len(b.Subfiles) {
-		return false
-	}
-	for i := range a.Subfiles {
-		if a.Subfiles[i] != b.Subfiles[i] {
-			return false
-		}
-	}
-	return true
+// Snapshot captures a complete point-in-time view of daemon state.
+type Snapshot struct {
+	Seq    uint64       `json:"seq"`
+	Jobs   []Job        `json:"jobs"`
+	Stats  GlobalStats  `json:"stats"`
+	Health EngineHealth `json:"health"`
+	Config Config       `json:"config"`
 }

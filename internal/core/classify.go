@@ -9,66 +9,15 @@ import (
 )
 
 var directFileExtensions = map[string]struct{}{
-	".iso":         {},
-	".img":         {},
-	".qcow2":       {},
-	".vhd":         {},
-	".vhdx":        {},
-	".zip":         {},
-	".tar":         {},
-	".gz":          {},
-	".tgz":         {},
-	".xz":          {},
-	".bz2":         {},
-	".zst":         {},
-	".7z":          {},
-	".rar":         {},
-	".deb":         {},
-	".rpm":         {},
-	".exe":         {},
-	".msi":         {},
-	".dmg":         {},
-	".pkg":         {},
-	".apk":         {},
-	".aab":         {},
-	".ipa":         {},
-	".appimage":    {},
-	".whl":         {},
-	".gguf":        {},
-	".safetensors": {},
-	".onnx":        {},
-	".pdf":         {},
-	".epub":        {},
-	".mobi":        {},
-	".cbz":         {},
-	".cbr":         {},
-	".doc":         {},
-	".docx":        {},
-	".xls":         {},
-	".xlsx":        {},
-	".ppt":         {},
-	".pptx":        {},
-	".csv":         {},
-	".json":        {},
-	".xml":         {},
-	".txt":         {},
-	".bin":         {},
-	".mp4":         {},
-	".mkv":         {},
-	".webm":        {},
-	".mov":         {},
-	".avi":         {},
-	".flv":         {},
-	".mp3":         {},
-	".flac":        {},
-	".wav":         {},
-	".ogg":         {},
-	".opus":        {},
-	".m4a":         {},
-	".aac":         {},
-	".torrent":     {},
-	".meta4":       {},
-	".metalink":    {},
+	".iso": {}, ".img": {}, ".qcow2": {}, ".vhd": {}, ".vhdx": {},
+	".zip": {}, ".tar": {}, ".gz": {}, ".tgz": {}, ".xz": {}, ".bz2": {}, ".zst": {}, ".7z": {}, ".rar": {},
+	".deb": {}, ".rpm": {}, ".exe": {}, ".msi": {}, ".dmg": {}, ".pkg": {}, ".apk": {}, ".aab": {}, ".ipa": {}, ".appimage": {},
+	".whl": {}, ".gguf": {}, ".safetensors": {}, ".onnx": {},
+	".pdf": {}, ".epub": {}, ".mobi": {}, ".cbz": {}, ".cbr": {},
+	".doc": {}, ".docx": {}, ".xls": {}, ".xlsx": {}, ".ppt": {}, ".pptx": {}, ".csv": {}, ".json": {}, ".xml": {}, ".txt": {}, ".bin": {},
+	".mp4": {}, ".mkv": {}, ".webm": {}, ".mov": {}, ".avi": {}, ".flv": {},
+	".mp3": {}, ".flac": {}, ".wav": {}, ".ogg": {}, ".opus": {}, ".m4a": {}, ".aac": {},
+	".torrent": {}, ".meta4": {}, ".metalink": {},
 }
 
 var streamingManifestExtensions = map[string]struct{}{
@@ -77,36 +26,15 @@ var streamingManifestExtensions = map[string]struct{}{
 }
 
 var mediaDomains = map[string]struct{}{
-	"youtube.com":     {},
-	"youtu.be":        {},
-	"vimeo.com":       {},
-	"twitch.tv":       {},
-	"soundcloud.com":  {},
-	"tiktok.com":      {},
-	"instagram.com":   {},
-	"facebook.com":    {},
-	"fb.watch":        {},
-	"threads.net":     {},
-	"x.com":           {},
-	"twitter.com":     {},
-	"reddit.com":      {},
-	"v.redd.it":       {},
-	"bilibili.com":    {},
-	"dailymotion.com": {},
-	"bandcamp.com":    {},
-	"rumble.com":      {},
-	"odysee.com":      {},
-	"kick.com":        {},
-	"streamable.com":  {},
-	"peertube.tv":     {},
-	"nicovideo.jp":    {},
-	"mixcloud.com":    {},
-	"loom.com":        {},
-	"pinterest.com":   {},
-	"linkedin.com":    {},
-	"vk.com":          {},
+	"youtube.com": {}, "youtu.be": {}, "vimeo.com": {}, "twitch.tv": {}, "soundcloud.com": {},
+	"tiktok.com": {}, "instagram.com": {}, "facebook.com": {}, "fb.watch": {}, "threads.net": {},
+	"x.com": {}, "twitter.com": {}, "reddit.com": {}, "v.redd.it": {}, "bilibili.com": {},
+	"dailymotion.com": {}, "bandcamp.com": {}, "rumble.com": {}, "odysee.com": {}, "kick.com": {},
+	"streamable.com": {}, "peertube.tv": {}, "nicovideo.jp": {}, "mixcloud.com": {}, "loom.com": {},
+	"pinterest.com": {}, "linkedin.com": {}, "vk.com": {},
 }
 
+// ClassifySource classifies a single URL, magnet, torrent, metalink, or batch .txt file.
 func ClassifySource(raw string, override Engine) (SourceKind, Engine, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -115,15 +43,13 @@ func ClassifySource(raw string, override Engine) (SourceKind, Engine, error) {
 	if hasControlRune(trimmed) {
 		return "", "", errors.New("source cannot contain control characters")
 	}
-
-	if override != "" && override != EngineAuto && override != EngineAria2 && override != EngineYtDlp {
+	if override != "" && override != EngineAuto && override != EngineAria2 && override != EngineBuiltin && override != EngineYtDlp {
 		return "", "", fmt.Errorf("invalid engine override %q", string(override))
 	}
 
 	lower := strings.ToLower(trimmed)
-
 	if strings.HasPrefix(lower, "magnet:?") {
-		if override == EngineYtDlp {
+		if override == EngineYtDlp || override == EngineBuiltin {
 			return "", "", errors.New("magnet links require aria2 engine")
 		}
 		return SourceMagnet, EngineAria2, nil
@@ -138,8 +64,31 @@ func ClassifySource(raw string, override Engine) (SourceKind, Engine, error) {
 			return "", "", errors.New("URL must include a host")
 		}
 		scheme := strings.ToLower(u.Scheme)
+		ext := strings.ToLower(path.Ext(u.Path))
+
+		// Remote .torrent/.meta4/.metalink URLs are classified by their actual kind
+		// so clients never need to patch server classification results.
+		if scheme != "ftp" && ext == ".torrent" {
+			if override == EngineYtDlp || override == EngineBuiltin {
+				return "", "", errors.New("torrent URLs require aria2 engine")
+			}
+			return SourceTorrentFile, EngineAria2, nil
+		}
+		if scheme != "ftp" && (ext == ".meta4" || ext == ".metalink") {
+			if override == EngineYtDlp || override == EngineBuiltin {
+				return "", "", errors.New("metalink URLs require aria2 engine")
+			}
+			return SourceMetalinkFile, EngineAria2, nil
+		}
+
 		if override == EngineAria2 {
 			return SourceHTTP, EngineAria2, nil
+		}
+		if override == EngineBuiltin {
+			if scheme == "ftp" {
+				return "", "", errors.New("ftp URLs require aria2 engine")
+			}
+			return SourceHTTP, EngineBuiltin, nil
 		}
 		if override == EngineYtDlp {
 			if scheme == "ftp" {
@@ -147,7 +96,6 @@ func ClassifySource(raw string, override Engine) (SourceKind, Engine, error) {
 			}
 			return SourceMediaURL, EngineYtDlp, nil
 		}
-		ext := strings.ToLower(path.Ext(u.Path))
 		if _, isManifest := streamingManifestExtensions[ext]; isManifest && scheme != "ftp" {
 			return SourceMediaURL, EngineYtDlp, nil
 		}
@@ -169,20 +117,22 @@ func ClassifySource(raw string, override Engine) (SourceKind, Engine, error) {
 	}
 
 	if hasFileStemWithExt(lower, ".torrent") {
-		if override == EngineYtDlp {
+		if override == EngineYtDlp || override == EngineBuiltin {
 			return "", "", errors.New("torrent files require aria2 engine")
 		}
 		return SourceTorrentFile, EngineAria2, nil
 	}
-
 	if hasFileStemWithExt(lower, ".meta4") || hasFileStemWithExt(lower, ".metalink") {
-		if override == EngineYtDlp {
+		if override == EngineYtDlp || override == EngineBuiltin {
 			return "", "", errors.New("metalink files require aria2 engine")
 		}
 		return SourceMetalinkFile, EngineAria2, nil
 	}
+	if hasFileStemWithExt(lower, ".txt") {
+		return SourceBatchFile, EngineAuto, nil
+	}
 
-	return "", "", errors.New("source must be an http/https/ftp URL, magnet link, or .torrent/.meta4/.metalink file")
+	return "", "", errors.New("source must be an http/https/ftp URL, magnet link, or .torrent/.meta4/.metalink/.txt file")
 }
 
 func hasFileStemWithExt(lowerPath, ext string) bool {
@@ -196,6 +146,7 @@ func hasFileStemWithExt(lowerPath, ext string) bool {
 	return len(base) > len(ext)
 }
 
+// IsPlaylistURL reports whether raw looks like a media playlist URL.
 func IsPlaylistURL(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -226,6 +177,7 @@ func isMediaHost(host string) bool {
 	return false
 }
 
+// ClassifyInput parses single inputs, multi-line batch inputs, and local .txt batch files.
 func ClassifyInput(raw string, override Engine) Classification {
 	items := ParseBatchLines(raw)
 	if len(items) == 0 {
@@ -243,6 +195,16 @@ func ClassifyInput(raw string, override Engine) Classification {
 	kind, engine, err := ClassifySource(single, override)
 	if err != nil {
 		return Classification{Valid: false, Items: items, Error: err.Error()}
+	}
+	if kind == SourceBatchFile {
+		return Classification{
+			Valid:       true,
+			IsBatch:     true,
+			IsBatchFile: true,
+			Items:       items,
+			SourceKind:  kind,
+			Engine:      engine,
+		}
 	}
 	suggested := FileNameFromURL(single)
 	if kind == SourceMagnet {

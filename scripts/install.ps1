@@ -24,7 +24,7 @@ if ($env:DLBITS_VERSION) {
 }
 
 $Version = $Tag.TrimStart('v')
-$Archive = "dlbits_${Version}_windows_${Arch}.zip"
+$Archive = "dlbits-tui_${Version}_windows_${Arch}.zip"
 $BaseUrl = "https://github.com/$Repo/releases/download/$Tag"
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("dlbits-install-" + [System.Guid]::NewGuid().ToString('N'))
 

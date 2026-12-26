@@ -1,13 +1,14 @@
 ---
 name: tui-change
-description: Use when changing Bubble Tea keybindings, views, modals, layout, or mouse hit-testing
+description: Use when changing Charm v2 TUI components, modals, layout hit-testing, or keybindings
 ---
 
-# TUI Changes
+# TUI Change
 
-1. Keep `internal/tui` flat (theme palettes in `theme.go` backed by `core.ThemeFor`, viewport helpers in `geometry.go`).
-2. Update state/dispatch across `model.go`, `types.go`, `update.go`, `update_actions.go`, `update_inputs.go`, `update_msgs.go`, and `cmds.go`.
-3. Keep views (`view.go`, `view_chrome.go`, `view_actions.go`, `view_table.go`, `view_table_row.go`, `view_inspector.go`, `styles.go`, `widgets.go`, `text.go`) aligned with `dashboard_layout.go`, `geometry.go`, and `mouse.go` hit-testing.
-4. Update modals in `modal_add*.go`, `modal_settings*.go`, `modal_dialogs.go`, `modal_formats.go`, and `modal_palette.go`.
-5. Reuse `core.ShortID` and canonical tab/status labels; mirror user-facing changes in the Flutter GUI and `README.md`.
-6. Cover behavior in `internal/tui/tui_*_test.go`.
+1. Keep `internal/tui` strictly a client of `internal/client` over Delta SSE (never import `internal/app`, `internal/server`, `internal/engine`, or `internal/storage`; `.golangci.yml` enforces this).
+2. Register interactive mouse targets inside `View()` using `layout.HitMap` (`internal/tui/layout/rects.go`) instead of duplicating coordinate math.
+3. Reuse `components.JobCache` (`internal/tui/components/table.go`) for memoized filtering/sorting and drive tab badges from server-provided `core.TabCounts`.
+4. Implement overlays via the `modals.Modal` interface on `modals.Stack` (`internal/tui/modals/modal.go`).
+5. Derive styles from `theme.For` (`internal/tui/theme/theme.go`) backed by `core.ThemeFor`.
+6. Use `tea.View` properties (`AltScreen`, `MouseMode`, `WindowTitle`) and handle async work via `tea.Cmd` (never block inside `Update()`).
+7. Add focused tests in `internal/tui/tui_test.go` and run `go test -race ./internal/tui/...`.

@@ -73,7 +73,7 @@ OS="$(detect_os)"
 ARCH="$(detect_arch)"
 TAG="$(resolve_tag)"
 VERSION="${TAG#v}"
-ARCHIVE="dlbits_${VERSION}_${OS}_${ARCH}.tar.gz"
+ARCHIVE="dlbits-tui_${VERSION}_${OS}_${ARCH}.tar.gz"
 BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
 
 tmp_dir="$(mktemp -d)"

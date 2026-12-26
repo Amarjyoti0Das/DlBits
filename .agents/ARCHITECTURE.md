@@ -1,19 +1,20 @@
 # DlBits Architecture
 
-Module layout, enforced import boundaries, persistence paths, and build inputs. Versions and approved Go dependencies are centralized in [`deps.json`](../deps.json).
+Module layout, enforced import boundaries, persistence paths, and build inputs. Versions and direct Go dependencies are recorded in [`deps.json`](../deps.json).
 
 ## Module & Binaries
 
-- **Go module:** `github.com/Amarjyoti0Das/DlBits`
-- **Binaries:** `dlbits` (`cmd/dlbits`) and alias `dlb` (`cmd/dlb`)
+- **Go module:** `github.com/Amarjyoti0Das/DlBits` (Go `1.26.0`)
+- **Binary:** `dlbits` (`cmd/dlbits`), with `dlb` installed/packaged as a symlink (Unix) or copy (Windows) resolved via `os.Args[0]`
 - **Version ldflag:** `-X main.version=<version>`
 
 ## Layer Overview
 
 ```text
-cmd/dlbits, cmd/dlb
-  -> internal/cli
-       -> internal/tui    -> internal/app
+cmd/dlbits
+  -> internal/cli (Cobra)
+       -> internal/daemon -> internal/client -> /api/v1 (Unix socket / TCP / TLS)
+       -> internal/tui    -> internal/client
        -> internal/server -> internal/app
                                -> internal/engine/{aria2,builtin,ytdlp} -> internal/engine/procutil -> internal/core
                                -> internal/storage -> internal/core
@@ -24,64 +25,49 @@ cmd/dlbits, cmd/dlb
 
 | Layer | Path | Key Files & Responsibilities |
 | --- | --- | --- |
-| Pure Core | `internal/core` | Domain types (`types.go`), config defaults/validation (`config.go`), embedded themes (`themes.json`, `themes.go`), input classification (`classify.go`), aria2/yt-dlp/merge parsing (`parse*.go`), torrent metadata (`torrent.go`), validation (`validate.go`), filenames (`filename.go`), formatting and `ShortID` (`format.go`). |
-| Storage | `internal/storage` | XDG paths (`paths.go`), atomic JSON persistence (`store.go`), bounded file reads and safe deletion (`files.go`). |
-| Engine (procutil) | `internal/engine/procutil` | Tail/limited output buffers (`buffers.go`), executable lookup (`path.go`), platform process-group helpers (`procgroup*.go`). |
-| Engine (aria2) | `internal/engine/aria2` | Managed `aria2c` daemon (`daemon.go`), options (`options.go`), detached idle watcher (`watch.go`), RPC client (`netutil.go`, `rpc.go`), status mapping (`mapper.go`). |
-| Engine (builtin) | `internal/engine/builtin` | Pure-Go HTTP/HTTPS fallback (`client.go`, `transfer.go`) with Range resume, unique filenames, dynamic User-Agent, and explicit `out` preservation. |
-| Engine (yt-dlp) | `internal/engine/ytdlp` | Subprocess runner (`runner.go`), binary/version lookup (`resolve.go`), output scanner (`scan.go`), arg builder (`args.go`), format probing (`probe.go`), parallel dual-stream downloads (`parallel.go`), ffmpeg merge (`merge.go`), pause/cancel handle (`handle.go`). |
-| Application | `internal/app` | `Manager` facade (`manager*.go`), aria2 adapter (`aria2_adapter.go`), direct metadata probe (`probe.go`), history loop (`history_loop.go`), job registry (`registry.go`), add/torrent flows (`add.go`, `torrent.go`), actions (`actions*.go`), sync/scheduling (`aria2_sync.go`, `ytdlp_*.go`), speed smoothing (`speed.go`), config overrides (`config.go`). |
-| HTTP + SSE API | `internal/server` | Stdlib `net/http` `/api/v1` API over `app.Service` (`server.go`, `handlers.go`, `events.go`), Bearer auth, SSE snapshots and incremental logs, themes, and input classification. |
-| Terminal UI | `internal/tui` | Bubble Tea model, views, modals, mouse hit-testing, theme palette loader (`theme.go` backed by `core.ThemeFor`), and viewport/geometry helpers (`geometry.go`). |
-| Shared CLI | `internal/cli` | Flag parsing and runtime wiring (`flags.go`, `tui.go`, `serve.go`, `watch.go`). |
-| Entrypoints | `cmd/dlbits`, `cmd/dlb` | Thin wrappers calling `internal/cli.Run`. |
-| Hygiene Tool | `cmd/hygiene` | Stdlib-only invariant checker (`main.go`, `layers.go`, `text.go`, `deps.go`, `skills.go`, `theme.go`). |
+| Pure Core | `internal/core` | Domain types (`types.go`: immutable ULID `JobID`, `EngineRef`, `JobSpec`, `JobProgress`, `TabCounts`), versioned TOML config (`config.go`), embedded themes (`themes.json`, `themes.go`), unified input classification (`classify.go`), yt-dlp parsing (`parse_ytdlp.go`), torrent metadata (`torrent.go`), validation (`validate.go`), filenames (`filename.go`), formatting (`format.go`). |
+| Storage | `internal/storage` | XDG paths (`paths.go`), pure-Go SQLite WAL (`db.go`, `migrations.go` via `modernc.org/sqlite`), atomic `config.toml` (`store.go` via `go-toml/v2` with parent-dir fsync), OS advisory daemon lock (`lock_unix.go`, `lock_windows.go`), safe `OwnsDir`-guarded deletion (`store.go`), bounded reads (`files.go`). |
+| Engine Contract | `internal/engine` | Unified push-based `Engine` interface, `Event` union, and non-double-charging token-bucket `BandwidthLimiter` (`engine.go`). |
+| Engine (procutil) | `internal/engine/procutil` | Executable lookup (`path.go`), tail buffers (`buffers.go`), Unix process groups (`procgroup_unix.go`), Windows Job Objects + `CTRL_BREAK_EVENT` (`procgroup_windows.go`). |
+| Engine (aria2) | `internal/engine/aria2` | Managed or external `aria2c` over WebSocket JSON-RPC (`rpc.go`, `engine.go`, `options.go`) with HTTP fallback and active-only `system.multicall`. |
+| Engine (builtin) | `internal/engine/builtin` | First-class segmented HTTP/HTTPS engine (`engine.go`) with `.part` staging, persisted `ResumeMeta`, and shared `BandwidthLimiter`. |
+| Engine (ytdlp) | `internal/engine/ytdlp` | Single-process native `yt-dlp` runner and format prober (`engine.go`) with structured `DLBITS|`, `DLBITS_FILE|`, and `DLBITS_PP|` parsing. |
+| Orchestrator | `internal/app` | Single-owner `Actor` loop (`actor.go`), delta events & log ring (`events.go`), global scheduler (`scheduler.go`), desktop notifications (`notify.go`), post-download hooks (`hooks.go`). |
+| API Codegen | `cmd/genapi` | Reads `api/openapi.yaml` and `internal/core/themes.json`; generates `internal/api/gen/types.go`, `app/lib/api/gen/{models,client}.dart`, and `app/assets/themes.json`. |
+| HTTP + SSE API | `internal/server` | `/api/v1` server (`server.go`), O(1) broadcast hub with `Last-Event-ID` replay (`hub.go`), Bearer auth & optional self-signed TLS (`auth.go`), CORS middleware (`cors.go`). |
+| Daemon | `internal/daemon` | `daemon.json` runtime descriptor, single-instance auto-spawn (`daemon.go`), detached startup (`detach_*.go`). |
+| Client SDK | `internal/client` | Typed Go HTTP/JSON and Delta SSE client (`client.go`) over Unix socket, HTTP, or HTTPS+Bearer. |
+| Terminal UI | `internal/tui` | Componentized Charm v2 (`bubbletea/v2`, `bubbles/v2`, `lipgloss/v2`) client: `layout/rects.go` (`HitMap`), `theme/theme.go`, `components/table.go` (memoized `JobCache`), `modals/modal.go` (typed stack), `app.go`. |
+| CLI | `internal/cli` | Cobra commands (`root.go`): `tui`, `add`, `ls`, `status`, `pause`, `resume`, `cancel`, `rm`, `logs`, `config`, `daemon`. |
+| Entrypoint | `cmd/dlbits` | Thin wrapper calling `internal/cli.Run(os.Args[0], ...)`. |
 
 ## Enforced Import Matrix
 
-`cmd/hygiene/layers.go` enforces acyclic imports:
+`.golangci.yml` (`depguard`) enforces acyclic boundaries:
+- `internal/core`: Pure stdlib only (no `os`, `io/fs`, `syscall`, `plugin`, `unsafe`, `net/http`; no internal layers).
+- `internal/storage`: Cannot import `engine`, `app`, `server`, `tui`, or `cli`.
+- `internal/engine/...`: Cannot import `storage`, `app`, `server`, `tui`, or `cli`.
+- `internal/app`: Cannot import `server`, `tui`, `cli`, `daemon`, or `client`.
+- `internal/server`: Cannot import `tui`, `cli`, `engine`, or `storage`.
+- `internal/tui`: Talks to daemon via `internal/client`; cannot import `app`, `server`, `engine`, or `storage`.
 
-| Package | Allowed Imports |
-| --- | --- |
-| `internal/core` | Pure stdlib (no `os`, `io/fs`, `syscall`, `plugin`; `net` restricted to `net/url`, `net/netip`) |
-| `internal/storage` | Stdlib, `internal/core` |
-| `internal/engine/procutil` | Stdlib, `internal/core` |
-| `internal/engine/...` | Stdlib, `internal/core`, `internal/engine/procutil` |
-| `internal/app` | Stdlib, `internal/core`, `internal/engine/...`, `internal/storage` |
-| `internal/server` | Stdlib, `internal/core`, `internal/app` |
-| `internal/tui` | Stdlib, `internal/core`, `internal/app`, approved deps |
-| `internal/cli` | Stdlib, `internal/{core,app,engine,storage,server,tui}`, approved deps |
-| `cmd/dlbits`, `cmd/dlb` | Stdlib, `internal/cli` |
-| `cmd/hygiene` | Stdlib only |
+## Flutter GUI & Native Scaffolds
 
-## Flutter GUI & Android Bootstrap
-
-### Structure
-- Sources live under `app/lib` and `app/test` (`app/pubspec.yaml` has zero third-party runtime dependencies).
-- Models are imported directly (`app/lib/api/models_config.dart`, `app/lib/api/models_download.dart`); no barrel files.
-- State splits UI preferences (`app/lib/state/ui_preferences.dart`) from connection, SSE, Android sync, and job orchestration (`app/lib/state/controller.dart`, `controller_actions.dart`, `controller_android.dart`, `controller_connection.dart`, `controller_sse.dart`), and splits Android runtime state from platform channel wrappers (`android_runtime.dart`, `android_platform_channel.dart`).
-- Shared brand colors live in `DlBitsBrandColors` (`app/lib/theme/theme.dart`).
-- Status/progress/badge widgets split into `app/lib/ui/widgets/status/{badges,progress_widgets,status_widgets}.dart`; shared dashboard search and list widgets live in `app/lib/ui/screens/dashboard/dashboard_shared.dart`.
-- Folders under `app/lib/` (`api/`, `core/`, `state/`, `theme/`, `ui/dialogs/{add_download,common}/`, `ui/screens/{connect,dashboard,settings}/`, `ui/widgets/{common,downloads,status}/`) are mirrored under `app/test/` (`api/`, `core/`, `state/`, `support/`, `ui/`).
-- Add Download dialog lives under `app/lib/ui/dialogs/add_download/` (with `add_download_probe.dart` and `metadata_card.dart` parts); Settings lives under `app/lib/ui/screens/settings/` (with `settings_general_sections.dart`, `settings_network_sections.dart`, `settings_hub.dart`, and `settings_server_section.dart` parts).
-
-### Runtime Parity
-- Theme palettes load from bundled `app/assets/themes.json` (verified byte-identical to `internal/core/themes.json` by `cmd/hygiene`) and hydrate from `GET /api/v1/themes` (`app/lib/theme/theme_presets.dart`).
-- Input classification calls debounced `POST /api/v1/classify` (`app/lib/core/source_classifier.dart`) with lightweight offline/startup fallbacks.
-
-### Native Bootstrap
-- Generated native directories (`app/android/`, `app/linux/`, `app/windows/`) are gitignored.
-- Tracked Android Kotlin sources live under `scripts/bootstrap/android/` (`DownloadService.kt`, `MainActivity.kt`) and are copied by `scripts/app_bootstrap.sh` via `make bootstrap`.
-- `scripts/build_android_daemon.sh` cross-compiles `libdlbits.so` using the NDK version pinned in `deps.json` (with latest installed fallback).
+- **Dependencies (`app/pubspec.yaml`):** `flutter_riverpod 3.5.0`, `file_picker 13.6.3`, `path_provider 2.1.7`, `url_launcher 6.3.3`, `http 1.7.0`.
+- **Generated API:** `app/lib/api/gen/{models,client}.dart` (from `cmd/genapi`).
+- **State (`app/lib/state/`):** `ui_prefs_provider.dart` (persisted JSON prefs), `daemon_launcher_provider.dart` (desktop auto-spawn + Android MethodChannel), `downloads_provider.dart` (Delta SSE + optimistic pending state + granular selectors).
+- **UI (`app/lib/ui/`):** Unified `dashboard_shell.dart` preserving search, tab, sort, and selection state across desktop/tablet/mobile breakpoints.
+- **Native scaffolds (checked in):** `app/android/`, `app/linux/`, `app/windows/` (caches/ephemerals gitignored).
+- **Android Kotlin (`app/android/app/src/main/kotlin/dev/amarjyoti/dlbits/`):** `ToolInstaller.kt` (singleton init), `StorageExporter.kt` (`MediaStore.Downloads` export), `DownloadService.kt` (single-owner SSE monitor, API 35/36 FGS active only while jobs run), `MainActivity.kt` (`CompletableFuture` MethodChannel bridge).
 
 ## XDG Paths & Persistence
 
 | Item | Path |
 | --- | --- |
-| Config | `$XDG_CONFIG_HOME/dlbits/config.json` (fallback `~/.config/dlbits/config.json`) or `--config` |
-| Data dir | `$XDG_DATA_HOME/dlbits` (fallback `~/.local/share/dlbits`) |
-| History | `<data_dir>/history.json` (excludes `ExternalOnly` jobs) |
-| Managed aria2 session | `<data_dir>/aria2.session` |
+| Config | `$XDG_CONFIG_HOME/dlbits/config.toml` (fallback `~/.config/dlbits/config.toml`) or `--config` |
+| Database | `$XDG_DATA_HOME/dlbits/dlbits.db` (pure-Go SQLite WAL; corrupt DBs quarantined to `.corrupt.<ts>`) |
+| Managed aria2 session | `$XDG_DATA_HOME/dlbits/aria2.session` |
+| Daemon lock | `$XDG_RUNTIME_DIR/dlbits/daemon.lock` (fallback `$XDG_DATA_HOME/dlbits/run/daemon.lock`) |
+| Daemon socket | `$XDG_RUNTIME_DIR/dlbits/daemon.sock` (`0600`) |
+| Daemon descriptor | `$XDG_RUNTIME_DIR/dlbits/daemon.json` (`0600`) |
 | Default download dir | `~/Downloads` |
-
-Writes use atomic temp-file write (`0600`), fsync, and rename. CLI overrides apply in memory only.

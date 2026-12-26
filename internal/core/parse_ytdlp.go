@@ -7,12 +7,19 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 )
 
-const ytDlpDestinationPrefix = "[download] Destination:"
+const (
+	// YtDlpProgressPrefix marks structured progress lines emitted by yt-dlp.
+	YtDlpProgressPrefix = "DLBITS|"
+	// YtDlpFilePrefix marks final file output lines emitted by yt-dlp after_move.
+	YtDlpFilePrefix = "DLBITS_FILE|"
+	// YtDlpPostProcessPrefix marks structured post-processing start/end events.
+	YtDlpPostProcessPrefix = "DLBITS_PP|"
+
+	ytDlpDestinationPrefix = "[download] Destination:"
+)
 
 type rawProbePayload struct {
 	Title         string            `json:"title"`
@@ -39,12 +46,13 @@ type rawMediaFormat struct {
 	FormatNote     string  `json:"format_note"`
 }
 
+// ParseYtDlpProgressLine parses a structured DLBITS|... progress line.
 func ParseYtDlpProgressLine(line string) (YtDlpProgress, bool) {
 	cleaned := strings.TrimRight(line, "\r\n")
-	if !strings.HasPrefix(cleaned, ProgressPrefix) {
-		return parseAria2ProgressLine(cleaned)
+	if !strings.HasPrefix(cleaned, YtDlpProgressPrefix) {
+		return YtDlpProgress{}, false
 	}
-	rest := strings.TrimPrefix(cleaned, ProgressPrefix)
+	rest := strings.TrimPrefix(cleaned, YtDlpProgressPrefix)
 	parts := strings.SplitN(rest, "|", 9)
 	if len(parts) != 9 {
 		return YtDlpProgress{}, false
@@ -58,13 +66,9 @@ func ParseYtDlpProgressLine(line string) (YtDlpProgress, bool) {
 	}
 	speed := parseYtDlpBytes(parts[4])
 
-	var eta time.Duration
-	if etaSeconds, ok := parseOptionalFloat(parts[5]); ok && etaSeconds > 0 {
-		maxSeconds := float64(math.MaxInt64 / int64(time.Second))
-		if etaSeconds > maxSeconds {
-			etaSeconds = maxSeconds
-		}
-		eta = time.Duration(math.Round(etaSeconds * float64(time.Second)))
+	var etaSeconds int64
+	if sec, ok := parseOptionalFloat(parts[5]); ok && sec > 0 {
+		etaSeconds = int64(math.Round(sec))
 	}
 
 	var progress float64
@@ -77,7 +81,7 @@ func ParseYtDlpProgressLine(line string) (YtDlpProgress, bool) {
 		DownloadedBytes: downloaded,
 		TotalBytes:      total,
 		Speed:           speed,
-		ETA:             eta,
+		ETASeconds:      etaSeconds,
 		PlaylistIndex:   parseYtDlpInt(parts[6]),
 		PlaylistCount:   parseYtDlpInt(parts[7]),
 		Title:           SanitizeText(parts[8]),
@@ -107,18 +111,37 @@ func parseYtDlpInt(s string) int {
 	return int(math.Round(val))
 }
 
+// ParseYtDlpFileLine parses a DLBITS_FILE|... line emitted after yt-dlp moves the final file.
 func ParseYtDlpFileLine(line string) (string, bool) {
 	cleaned := strings.TrimRight(line, "\r\n")
-	if !strings.HasPrefix(cleaned, FilePrefix) {
+	if !strings.HasPrefix(cleaned, YtDlpFilePrefix) {
 		return "", false
 	}
-	fp := strings.TrimSpace(strings.TrimPrefix(cleaned, FilePrefix))
+	fp := strings.TrimSpace(strings.TrimPrefix(cleaned, YtDlpFilePrefix))
 	if fp == "" {
 		return "", false
 	}
 	return fp, true
 }
 
+// ParseYtDlpPostProcessLine parses a structured DLBITS_PP|<state> event.
+func ParseYtDlpPostProcessLine(line string) (isMerging bool, ok bool) {
+	cleaned := strings.TrimSpace(strings.TrimRight(line, "\r\n"))
+	if rest, matched := strings.CutPrefix(cleaned, YtDlpPostProcessPrefix); matched {
+		switch strings.ToLower(strings.TrimSpace(rest)) {
+		case "start", "merging":
+			return true, true
+		case "done", "end":
+			return false, true
+		}
+	}
+	if strings.Contains(cleaned, "[Merger] Merging formats") {
+		return true, true
+	}
+	return false, false
+}
+
+// ParseYtDlpDestinationTitle extracts a clean display title from a yt-dlp Destination line.
 func ParseYtDlpDestinationTitle(line string) (string, bool) {
 	cleaned := strings.TrimSpace(strings.TrimRight(line, "\r\n"))
 	rest, ok := strings.CutPrefix(cleaned, ytDlpDestinationPrefix)
@@ -163,6 +186,7 @@ func isFormatToken(s string) bool {
 	return true
 }
 
+// ParseYtDlpProbeJSON parses output from `yt-dlp --dump-single-json`.
 func ParseYtDlpProbeJSON(data []byte) (ProbeResult, error) {
 	var raw rawProbePayload
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -247,28 +271,4 @@ func isAudioOnlyFormat(f MediaFormat) bool {
 	noVideo := f.VCodec == "" || strings.EqualFold(f.VCodec, "none")
 	hasAudio := f.ACodec != "" && !strings.EqualFold(f.ACodec, "none")
 	return noVideo && f.Height == 0 && hasAudio
-}
-
-func ParseYtDlpMergeStatus(line string) (isMerging bool, mergeProgress *float64, matched bool) {
-	cleaned := strings.TrimSpace(line)
-	if cleaned == "" {
-		return false, nil, false
-	}
-	if strings.Contains(cleaned, "Merge complete") || strings.Contains(cleaned, "Retrying download as a single stream") {
-		return false, nil, true
-	}
-	if strings.Contains(cleaned, "[Merger] Merging formats") {
-		return true, nil, true
-	}
-	if idx := strings.Index(cleaned, "Merging audio and video..."); idx >= 0 {
-		rest := strings.TrimSpace(cleaned[idx+len("Merging audio and video..."):])
-		if pctStr, ok := strings.CutSuffix(rest, "%"); ok {
-			if val, err := strconv.ParseFloat(strings.TrimSpace(pctStr), 64); err == nil {
-				clamped := ClampProgress(val)
-				return true, &clamped, true
-			}
-		}
-		return true, nil, true
-	}
-	return false, nil, false
 }

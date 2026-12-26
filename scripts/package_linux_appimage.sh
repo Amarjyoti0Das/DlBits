@@ -38,9 +38,7 @@ cp -a "${bundle_dir}/." "${appdir}/"
 if [ -n "${tui_dir}" ] && [ -x "${tui_dir}/dlbits" ]; then
   mkdir -p "${appdir}/bin"
   cp "${tui_dir}/dlbits" "${appdir}/bin/dlbits"
-  if [ -x "${tui_dir}/dlb" ]; then
-    cp "${tui_dir}/dlb" "${appdir}/bin/dlb"
-  fi
+  ln -sf dlbits "${appdir}/bin/dlb"
 fi
 cp "${root}/app/assets/logo.png" "${appdir}/dlbits.png"
 ln -s dlbits.png "${appdir}/.DirIcon"

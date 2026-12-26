@@ -4,22 +4,12 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
-var statusBadgeMap = map[Status]string{
-	StatusActive:    "● DL",
-	StatusQueued:    "○ WAIT",
-	StatusPaused:    "⏸ PAUSE",
-	StatusCompleted: "✓ DONE",
-	StatusFailed:    "✗ ERR",
-	StatusProbing:   "◌ PROBE",
-	StatusCanceled:  "⊘ STOP",
-}
-
 var byteUnits = [...]string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"}
 
+// SanitizeText strips ANSI escape sequences and control characters from untrusted text.
 func SanitizeText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -83,11 +73,6 @@ func SanitizeText(s string) string {
 			i += size
 			continue
 		}
-		if r == '\u2014' || r == '\u2013' {
-			b.WriteByte('-')
-			i += size
-			continue
-		}
 		if isControlRune(r) {
 			i += size
 			continue
@@ -99,6 +84,7 @@ func SanitizeText(s string) string {
 	return b.String()
 }
 
+// ClampProgress clamps pct to [0, 100], turning NaN into 0.
 func ClampProgress(pct float64) float64 {
 	if math.IsNaN(pct) || pct < 0 {
 		return 0
@@ -109,6 +95,7 @@ func ClampProgress(pct float64) float64 {
 	return pct
 }
 
+// FormatBytes renders n as a human-readable binary size string.
 func FormatBytes(n int64) string {
 	if n <= 0 {
 		return "0 B"
@@ -125,40 +112,31 @@ func FormatBytes(n int64) string {
 	return fmt.Sprintf("%.1f %s", val, byteUnits[idx])
 }
 
+// FormatSpeed renders bytes-per-second as a human-readable transfer rate.
 func FormatSpeed(bps int64) string {
 	return FormatBytes(bps) + "/s"
 }
 
-func FormatETA(d time.Duration) string {
-	if d <= 0 {
+// FormatETA renders remaining seconds as a compact duration string.
+func FormatETA(seconds int64) string {
+	if seconds <= 0 {
 		return "--"
 	}
-	totalSecs := int64(d / time.Second)
-	if totalSecs == 0 {
-		totalSecs = 1
+	if seconds < 60 {
+		return fmt.Sprintf("%ds", seconds)
 	}
-	if totalSecs < 60 {
-		return fmt.Sprintf("%ds", totalSecs)
+	if seconds < 3600 {
+		return fmt.Sprintf("%dm%02ds", seconds/60, seconds%60)
 	}
-	if totalSecs < 3600 {
-		return fmt.Sprintf("%dm%02ds", totalSecs/60, totalSecs%60)
-	}
-	hours := totalSecs / 3600
-	mins := (totalSecs % 3600) / 60
+	hours := seconds / 3600
+	mins := (seconds % 3600) / 60
 	return fmt.Sprintf("%dh%02dm", hours, mins)
 }
 
-func FormatStatusBadge(status Status) string {
-	if badge, ok := statusBadgeMap[status]; ok {
-		return badge
-	}
-	return "? UNK"
-}
-
+// ShortID returns a compact display prefix of a job ID.
 func ShortID(id string) string {
-	clean := strings.TrimPrefix(id, Aria2IDPrefix)
-	if len(clean) > 10 {
-		return clean[:10]
+	if len(id) > 10 {
+		return id[:10]
 	}
-	return clean
+	return id
 }

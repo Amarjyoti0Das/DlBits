@@ -15,6 +15,7 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       sha: ${{ steps.meta.outputs.sha }}
       version: ${{ steps.meta.outputs.version }}
@@ -53,6 +54,11 @@ jobs:
         with:
           go-version: ${{ steps.deps.outputs.go_version }}
 
+      - name: Set up golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+
       - name: Run Go verification gate
         run: '[ -z "$(gofmt -l .)" ] && ./scripts/verify.sh'
 
@@ -64,7 +70,7 @@ jobs:
           - os: windows-latest
             cmd: go test ./...
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

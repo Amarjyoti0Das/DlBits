@@ -22,8 +22,8 @@ permissions:
   contents: read
 
 jobs:
-  cli:
-    name: cli (ubuntu-latest, linux/darwin/windows, amd64/arm64)
+  tui:
+    name: tui (ubuntu-latest, linux/darwin/windows, amd64/arm64)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -42,30 +42,30 @@ jobs:
         with:
           go-version: ${{ steps.deps.outputs.go_version }}
 
-      - name: Build CLI archives
+      - name: Build TUI archives
         env:
           VERSION: ${{ inputs.version }}
         run: |
           set -eu
           mkdir -p dist
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+          for target in linux/amd64 darwin/arm64; do
             OS="${target%/*}"
             ARCH="${target#*/}"
             make tui VERSION="${VERSION}" GOOS="${OS}" GOARCH="${ARCH}"
-            tar -C "dist/tui/${OS}/${ARCH}" -czf "dist/dlbits_${VERSION}_${OS}_${ARCH}.tar.gz" dlbits dlb
+            tar -C "dist/tui/${OS}/${ARCH}" -czf "dist/dlbits-tui_${VERSION}_${OS}_${ARCH}.tar.gz" dlbits dlb
           done
-          for ARCH in amd64 arm64; do
+          for ARCH in amd64; do
             make tui VERSION="${VERSION}" GOOS=windows GOARCH="${ARCH}"
-            zip -j "dist/dlbits_${VERSION}_windows_${ARCH}.zip" "dist/tui/windows/${ARCH}/dlbits.exe" "dist/tui/windows/${ARCH}/dlb.exe"
+            zip -j "dist/dlbits-tui_${VERSION}_windows_${ARCH}.zip" "dist/tui/windows/${ARCH}/dlbits.exe" "dist/tui/windows/${ARCH}/dlb.exe"
           done
 
-      - name: Upload CLI artifact
+      - name: Upload TUI artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.artifact_prefix }}cli-dist
+          name: ${{ inputs.artifact_prefix }}tui-dist
           path: |
-            dist/dlbits_*.tar.gz
-            dist/dlbits_*.zip
+            dist/dlbits-tui_*.tar.gz
+            dist/dlbits-tui_*.zip
           retention-days: ${{ inputs.retention_days }}
 
   gui:
@@ -73,23 +73,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          - os: ubuntu-latest
             platform: linux
             arch: amd64
-          - os: ubuntu-24.04-arm
-            platform: linux
-            arch: arm64
-          - os: ubuntu-24.04
+          - os: ubuntu-latest
             platform: android
             arch: arm64
           - os: windows-2022
             platform: windows
             arch: amd64
-          - os: windows-11-arm
-            platform: windows
-            arch: arm64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -116,34 +110,11 @@ jobs:
           go-version: ${{ steps.deps.outputs.go_version }}
 
       - name: Set up Flutter
-        if: ${{ !(matrix.arch == 'arm64' && (matrix.platform == 'linux' || matrix.platform == 'windows')) }}
         uses: subosito/flutter-action@v2
         with:
           channel: ${{ steps.deps.outputs.flutter_channel }}
           flutter-version: ${{ steps.deps.outputs.flutter_version }}
           cache: true
-
-      - name: Cache Flutter SDK (ARM64)
-        if: ${{ matrix.arch == 'arm64' && (matrix.platform == 'linux' || matrix.platform == 'windows') }}
-        id: flutter-arm64-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/flutter
-          key: flutter-arm64-${{ runner.os }}-${{ matrix.arch }}-${{ steps.deps.outputs.flutter_version }}
-
-      - name: Set up Flutter (ARM64)
-        if: ${{ matrix.arch == 'arm64' && (matrix.platform == 'linux' || matrix.platform == 'windows') }}
-        shell: bash
-        env:
-          FLUTTER_VERSION: ${{ steps.deps.outputs.flutter_version }}
-        run: |
-          set -eu
-          flutter_dir="${HOME}/flutter"
-          if [ ! -x "${flutter_dir}/bin/flutter" ]; then
-            git clone --depth 1 -b "${FLUTTER_VERSION}" https://github.com/flutter/flutter.git "${flutter_dir}"
-          fi
-          echo "${flutter_dir}/bin" >> "${GITHUB_PATH}"
-          "${flutter_dir}/bin/flutter" config --no-analytics
 
       - name: Set up Java
         if: matrix.platform == 'android'
@@ -208,7 +179,7 @@ jobs:
                 "/DSourceDir=$(cygpath -aw "dist/gui/windows/${ARCH}")" \
                 "/DOutputDir=$(cygpath -aw dist)" \
                 "/DOutputBaseFilename=dlbits-gui_${VERSION}_windows_${ARCH}-setup" \
-                "$(cygpath -aw scripts/bootstrap/windows/installer.iss)"
+                "$(cygpath -aw scripts/packaging/windows/installer.iss)"
               ;;
             android)
               cp "dist/gui/android/${ARCH}/dlbits-gui_${VERSION}_android_${ARCH}.apk" "dist/dlbits-gui_${VERSION}_android.apk"

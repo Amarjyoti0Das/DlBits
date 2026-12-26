@@ -27,6 +27,11 @@ app/.idea/
 app/.vscode/
 app/*.iml
 app/pubspec.lock
-app/android/
-app/linux/
-app/windows/
+app/android/.gradle/
+app/android/.kotlin/
+app/android/local.properties
+app/android/*.iml
+app/android/app/src/main/jniLibs/
+app/android/app/build/
+app/linux/flutter/ephemeral/
+app/windows/flutter/ephemeral/
