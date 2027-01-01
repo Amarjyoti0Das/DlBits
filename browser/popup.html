@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DlBits</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 12px; width: 260px; background: #0f172a; color: #e2e8f0; }
+    h1 { font-size: 14px; margin: 0 0 8px 0; }
+    input, select, button { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 6px 8px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; }
+    button { background: #2563eb; border: none; cursor: pointer; font-weight: 600; }
+    #status { font-size: 12px; color: #94a3b8; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <h1>DlBits Quick Add</h1>
+  <form id="addForm">
+    <input id="urlInput" type="url" placeholder="https://example.com/file" required>
+    <select id="engineSelect">
+      <option value="auto">Auto</option>
+      <option value="aria2">aria2</option>
+      <option value="ytdlp">yt-dlp</option>
+    </select>
+    <button type="submit">Add Download</button>
+  </form>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

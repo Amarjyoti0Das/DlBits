@@ -1,0 +1,5 @@
+{
+  "name": "DlBits Container",
+  "image": "mcr.microsoft.com/devcontainers/base:trixie",
+  "postCreateCommand": "./scripts/app_setup.sh base"
+}

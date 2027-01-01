@@ -1,0 +1,85 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+  settings:
+    depguard:
+      rules:
+        core_pure:
+          list-mode: lax
+          files:
+            - "**/internal/core/**/*.go"
+          deny:
+            - pkg: "os"
+              desc: "internal/core must stay pure stdlib (no filesystem or process I/O)"
+            - pkg: "io/fs"
+              desc: "internal/core must stay pure stdlib"
+            - pkg: "syscall"
+              desc: "internal/core must stay pure stdlib"
+            - pkg: "database/sql"
+              desc: "internal/core must stay pure stdlib"
+            - pkg: "log"
+              desc: "internal/core must stay pure stdlib"
+            - pkg: "net/http"
+              desc: "internal/core may only use net/url and net/netip"
+        no_hygiene_imports:
+          list-mode: lax
+          files:
+            - "**/internal/**/*.go"
+            - "**/entry/dlbits/**/*.go"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/entry/hygiene"
+              desc: "runtime packages must never import entry/hygiene"
+        app_boundary:
+          list-mode: lax
+          files:
+            - "**/internal/app/**/*.go"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/app must not depend on UI layers"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/server"
+              desc: "internal/app must not depend on server layer"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/daemon"
+              desc: "internal/app must not depend on daemon layer"
+        server_boundary:
+          list-mode: lax
+          files:
+            - "**/internal/server/**/*.go"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/storage"
+              desc: "internal/server must go through internal/app"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/server must not depend on internal/tui"
+        storage_boundary:
+          list-mode: lax
+          files:
+            - "**/internal/storage/**/*.go"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/app"
+              desc: "internal/storage must not depend on internal/app"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/engine"
+              desc: "internal/storage must not depend on internal/engine"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/storage must not depend on internal/tui"
+        engine_boundary:
+          list-mode: lax
+          files:
+            - "**/internal/engine/**/*.go"
+          deny:
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/storage"
+              desc: "internal/engine must not depend on internal/storage"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/app"
+              desc: "internal/engine must not depend on internal/app"
+            - pkg: "github.com/Amarjyoti0Das/DlBits/internal/tui"
+              desc: "internal/engine must not depend on internal/tui"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

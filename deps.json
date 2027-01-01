@@ -1,0 +1,90 @@
+{
+  "app": {
+    "name": "DlBits",
+    "binary": "dlbits",
+    "alias": "dlb",
+    "org": "dev.amarjyoti",
+    "package_id": "dev.amarjyoti.dlbits",
+    "repo": "Amarjyoti0Das/DlBits",
+    "developer": "Amarjyoti Das",
+    "url": "https://amarjyoti.dev/",
+    "windows_app_id": "{{7A9B4C2D-3E8F-4F1A-9C5D-6B2E8A4F1C3D}",
+    "license": "GPL-3.0-or-later",
+    "version": "0.1.0",
+    "build_number": "1"
+  },
+  "toolchains": {
+    "go": "1.26.0",
+    "go_dl_base_url": "https://dl.google.com/go",
+    "flutter": "3.50.4",
+    "flutter_channel": "stable",
+    "flutter_git_url": "https://github.com/flutter/flutter.git",
+    "flutter_release_base_url": "https://storage.googleapis.com/flutter_infra_release/releases",
+    "flutter_linux_amd64_sha256": "42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468",
+    "flutter_plugin_loader": "1.0.0",
+    "java": "25",
+    "java_source_compat": "17",
+    "gradle": "9.9.4",
+    "gradle_dist_base_url": "https://services.gradle.org/distributions",
+    "agp": "9.5.3",
+    "kotlin": "2.5.0",
+    "android_cmdline_tools_revision": "24.0",
+    "android_cmdline_tools_url": "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip",
+    "android_cmdline_tools_sha256": "c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3",
+    "android_platform": "android-37.2",
+    "android_build_tools": "37.0.0",
+    "android_ndk": "30.0.16248370",
+    "android_ndk_api": "21",
+    "android_min_sdk": "24",
+    "android_youtubedl": "0.18.1",
+    "ytdlp_release_base_url": "https://github.com/yt-dlp/yt-dlp/releases/latest/download",
+    "quickjs_version": "0.19.0",
+    "quickjs_source_base_url": "https://github.com/quickjs-ng/quickjs/archive/refs/tags",
+    "quickjs_source_sha256": "99e20b45dc75293abad3a795957de1a5302e16bdbc707c93550aaf20c9891baf",
+    "appimagetool_version": "1.9.1",
+    "appimagetool_release_base_url": "https://github.com/AppImage/appimagetool/releases/download",
+    "appimagetool_amd64_sha256": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+  },
+  "go_direct_deps": [
+    "github.com/charmbracelet/bubbles",
+    "github.com/charmbracelet/bubbletea",
+    "github.com/charmbracelet/lipgloss",
+    "modernc.org/sqlite"
+  ],
+  "flutter_dev_deps": [
+    "flutter_lints"
+  ],
+  "packages": {
+    "apt_base": [
+      "curl",
+      "git",
+      "unzip",
+      "make",
+      "gcc",
+      "jq",
+      "aria2",
+      "ffmpeg",
+      "quickjs"
+    ],
+    "apt_android": [
+      "openjdk-25-jdk-headless",
+      "cmake"
+    ],
+    "apt_linux": [
+      "clang",
+      "cmake",
+      "file",
+      "ninja-build",
+      "libgtk-3-dev",
+      "libblkid-dev",
+      "liblzma-dev"
+    ],
+    "android_sdk": [
+      "platform-tools"
+    ],
+    "windows_choco": [
+      "make",
+      "innosetup"
+    ]
+  }
+}

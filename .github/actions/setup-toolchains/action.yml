@@ -1,0 +1,66 @@
+name: Setup Toolchains
+description: Install pinned Go, Flutter, Java, and Gradle cache from deps.json
+
+inputs:
+  go:
+    description: Install Go from deps.json
+    required: false
+    default: "false"
+  flutter:
+    description: Install Flutter from deps.json
+    required: false
+    default: "false"
+  java:
+    description: Install Java from deps.json
+    required: false
+    default: "false"
+  gradle-cache:
+    description: Restore and save Gradle caches
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Load toolchain versions
+      id: deps
+      shell: bash
+      run: |
+        {
+          echo "go_version=$(jq -r '.toolchains.go' deps.json)"
+          echo "flutter_version=$(jq -r '.toolchains.flutter' deps.json)"
+          echo "flutter_channel=$(jq -r '.toolchains.flutter_channel' deps.json)"
+          echo "java_version=$(jq -r '.toolchains.java' deps.json)"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Set up Go
+      if: inputs.go == 'true'
+      uses: actions/setup-go@v7
+      with:
+        go-version: ${{ steps.deps.outputs.go_version }}
+
+    - name: Set up Flutter
+      if: inputs.flutter == 'true'
+      uses: subosito/flutter-action@v2
+      with:
+        channel: ${{ steps.deps.outputs.flutter_channel }}
+        flutter-version: ${{ steps.deps.outputs.flutter_version }}
+        cache: true
+
+    - name: Set up Java
+      if: inputs.java == 'true'
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: ${{ steps.deps.outputs.java_version }}
+
+    - name: Cache Gradle packages
+      if: inputs.gradle-cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ runner.os }}-gradle-${{ hashFiles('flutter/pubspec.yaml', 'deps.json') }}
+        restore-keys: |
+          ${{ runner.os }}-gradle-

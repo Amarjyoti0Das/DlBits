@@ -1,0 +1,647 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DlBits API",
+    "version": "1.0.0",
+    "description": "Canonical OpenAPI 3.1 contract for the DlBits HTTP and SSE daemon API."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:7654/api/v1"
+    }
+  ],
+  "x-dlbits": {
+    "api_prefix": "/api/v1",
+    "routes": {
+      "health": "health",
+      "health_refresh": "health/refresh",
+      "themes": "themes",
+      "classify": "classify",
+      "snapshot": "snapshot",
+      "events": "events",
+      "notifications_stream": "notifications/stream",
+      "config": "config",
+      "downloads": "downloads",
+      "probe": "probe",
+      "probe_direct": "probe-direct",
+      "retry_all": "retry-all",
+      "clear": "clear",
+      "shutdown": "shutdown",
+      "rules": "rules",
+      "schedules": "schedules",
+      "hooks": "hooks",
+      "probe_playlist": "probe-playlist",
+      "ytdlp_update": "ytdlp/update"
+    },
+    "actions": {
+      "pause": "pause",
+      "resume": "resume",
+      "cancel": "cancel",
+      "retry": "retry",
+      "delete": "delete",
+      "priority": "priority",
+      "speed_limit": "speed-limit"
+    },
+    "clear_scopes": {
+      "completed": "completed",
+      "failed": "failed",
+      "all": "all"
+    },
+    "sse_events": {
+      "snapshot": "snapshot",
+      "notification": "notification",
+      "job_added": "job.added",
+      "job_updated": "job.updated",
+      "job_removed": "job.removed",
+      "job_log": "job.log",
+      "stats_updated": "stats.updated",
+      "health_updated": "health.updated",
+      "config_updated": "config.updated"
+    },
+    "labels": {
+      "tab_all": "All Tasks",
+      "tab_running": "Running",
+      "tab_pending": "Pending",
+      "tab_completed": "Completed",
+      "tab_failed": "Failed",
+      "add_download": "Add Download",
+      "retry_failed": "Retry Failed",
+      "clear": "Clear",
+      "logs": "Logs",
+      "source": "Source",
+      "save_to": "Save to",
+      "file_name": "File name",
+      "folder_name": "Folder name",
+      "quality": "Quality",
+      "fetch_formats": "Fetch formats",
+      "fetching_formats": "Fetching formats...",
+      "merging": "Merging audio and video",
+      "search_hint": "Search title, URL, ID, status, engine",
+      "no_matching": "No matching downloads",
+      "save_folder": "Save folder",
+      "parallel_downloads": "Parallel downloads",
+      "splits_per_download": "Splits per download",
+      "connections_per_server": "Connections per server",
+      "download_speed_limit": "Download speed limit",
+      "upload_speed_limit": "Upload speed limit",
+      "user_agent": "User-Agent",
+      "proxy_url": "Proxy URL",
+      "use_aria2_for_yt_dlp": "Use aria2c for yt-dlp",
+      "audio_format": "Audio format",
+      "video_format": "Video format",
+      "subtitles": "Subtitles",
+      "cookies_file": "Cookies file",
+      "external_rpc_url": "External RPC URL",
+      "external_rpc_secret": "External RPC secret",
+      "pause": "Pause",
+      "resume": "Resume",
+      "retry": "Retry",
+      "cancel": "Cancel",
+      "delete": "Delete",
+      "move_up": "Move Up",
+      "move_down": "Move Down",
+      "refresh_health": "Refresh health",
+      "update_yt_dlp": "Update yt-dlp",
+      "all": "All",
+      "activity": "Activity",
+      "shortcuts": "Shortcuts",
+      "paste_clipboard": "Paste URL",
+      "clear_filters": "Clear filters",
+      "drop_to_add": "Drop URL, magnet, or .torrent to add",
+      "request_failed": "request failed",
+      "invalid_json_response": "invalid JSON response",
+      "stream_failed": "stream failed",
+      "stream_closed": "stream closed"
+    },
+    "limits": {
+      "max_concurrent_downloads_limit": 32,
+      "max_aria2_split_limit": 64,
+      "max_aria2_conn_per_server_limit": 16,
+      "yt_dlp_max_age_days": 45
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Server and daemon health status",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/APIHealthResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/refresh": {
+      "post": {
+        "operationId": "refreshHealth",
+        "responses": {
+          "200": {
+            "description": "Updated snapshot after engine health probe",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/APISnapshotResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/themes": {
+      "get": {
+        "operationId": "getThemes",
+        "responses": {
+          "200": { "description": "Theme catalog and palettes" }
+        }
+      }
+    },
+    "/classify": {
+      "post": {
+        "operationId": "classifyInput",
+        "responses": {
+          "200": { "description": "Classified input items" }
+        }
+      }
+    },
+    "/snapshot": {
+      "get": {
+        "operationId": "getSnapshot",
+        "responses": {
+          "200": {
+            "description": "Full download state snapshot",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/APISnapshotResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events": {
+      "get": {
+        "operationId": "streamEvents",
+        "parameters": [
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE stream of snapshots and incremental domain events",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/config": {
+      "get": {
+        "operationId": "getConfig",
+        "responses": {
+          "200": { "description": "Current configuration (secrets masked)" }
+        }
+      },
+      "put": {
+        "operationId": "putConfig",
+        "responses": {
+          "200": { "description": "Updated configuration (secrets masked)" }
+        }
+      }
+    },
+    "/downloads": {
+      "get": {
+        "operationId": "listDownloads",
+        "parameters": [
+          { "name": "status", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer" } },
+          { "name": "offset", "in": "query", "required": false, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered and paginated download list",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/APIDownloadsListResponse" }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addDownloads",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/APIAddRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Added downloads",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/APIAddResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/downloads/{id}": {
+      "get": {
+        "operationId": "getDownload",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Single download view",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/downloads/{id}/{action}": {
+      "post": {
+        "operationId": "controlDownload",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["pause", "resume", "cancel", "retry", "delete", "priority", "speed-limit"]
+            }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Action applied" }
+        }
+      }
+    },
+    "/probe": {
+      "post": {
+        "operationId": "probeMedia",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/APIProbeRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Media format metadata" }
+        }
+      }
+    },
+    "/probe-direct": {
+      "post": {
+        "operationId": "probeDirect",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/APIProbeRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Direct URL or torrent metadata" }
+        }
+      }
+    },
+    "/retry-all": {
+      "post": {
+        "operationId": "retryAll",
+        "responses": {
+          "200": {
+            "description": "Retry count",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/APIRetryAllResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/clear": {
+      "post": {
+        "operationId": "clearFinished",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/APIClearRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cleared count",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/APIClearResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/shutdown": {
+      "post": {
+        "operationId": "shutdownDaemon",
+        "responses": {
+          "200": { "description": "Graceful shutdown accepted" }
+        }
+      }
+    },
+    "/rules": {
+      "get": {
+        "operationId": "getRules",
+        "responses": { "200": { "description": "Configured routing rules" } }
+      },
+      "put": {
+        "operationId": "putRules",
+        "responses": { "200": { "description": "Updated routing rules" } }
+      }
+    },
+    "/schedules": {
+      "get": {
+        "operationId": "getSchedules",
+        "responses": { "200": { "description": "Configured bandwidth schedules" } }
+      },
+      "put": {
+        "operationId": "putSchedules",
+        "responses": { "200": { "description": "Updated bandwidth schedules" } }
+      }
+    },
+    "/hooks": {
+      "get": {
+        "operationId": "getHooks",
+        "responses": { "200": { "description": "Configured lifecycle hooks" } }
+      },
+      "put": {
+        "operationId": "putHooks",
+        "responses": { "200": { "description": "Updated lifecycle hooks" } }
+      }
+    },
+    "/notifications/stream": {
+      "get": {
+        "operationId": "streamNotifications",
+        "responses": {
+          "200": {
+            "description": "Lightweight SSE stream of pre-formatted notification summaries",
+            "content": {
+              "text/event-stream": {
+                "schema": { "$ref": "#/components/schemas/APINotificationSummary" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/probe-playlist": {
+      "post": {
+        "operationId": "probePlaylist",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/APIProbeRequest" }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Flat playlist entries" } }
+      }
+    },
+    "/ytdlp/update": {
+      "post": {
+        "operationId": "updateYtDlp",
+        "responses": {
+          "200": {
+            "description": "Result of updating yt-dlp",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/APIYtDlpUpdateResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "APIErrorResponse": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" },
+          "code": { "type": "string" },
+          "field": { "type": "string" }
+        }
+      },
+      "APIDownloadsListResponse": {
+        "type": "object",
+        "required": ["downloads", "total", "offset", "limit"],
+        "properties": {
+          "downloads": { "type": "array", "items": { "type": "object" } },
+          "total": { "type": "integer" },
+          "offset": { "type": "integer" },
+          "limit": { "type": "integer" }
+        }
+      },
+      "APIHealthResponse": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["status", "program", "version", "api_version", "auth_required", "bind", "has_active_jobs"],
+        "properties": {
+          "status": { "type": "string" },
+          "program": { "type": "string" },
+          "version": { "type": "string" },
+          "api_version": { "type": "integer" },
+          "auth_required": { "type": "boolean" },
+          "bind": { "type": "string" },
+          "has_active_jobs": { "type": "boolean" },
+          "pid": { "type": "integer" },
+          "managed": { "type": "boolean" },
+          "uptime_seconds": { "type": "integer" },
+          "active_merges": { "type": "integer" }
+        }
+      },
+      "APISnapshotResponse": {
+        "type": "object",
+        "required": ["downloads", "stats", "health", "config"],
+        "properties": {
+          "downloads": { "type": "array", "items": { "type": "object" } },
+          "stats": { "type": "object" },
+          "health": { "type": "object" },
+          "config": { "type": "object" }
+        }
+      },
+      "APIAddRequest": {
+        "type": "object",
+        "properties": {
+          "input": { "type": "string" },
+          "dir": { "type": "string" },
+          "engine": { "type": "string" },
+          "title": { "type": "string" },
+          "total_bytes": { "type": "integer" },
+          "format": { "type": "string" },
+          "media": { "type": "object" }
+        }
+      },
+      "APISpeedLimitRequest": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["bytes_per_sec"],
+        "properties": {
+          "bytes_per_sec": { "type": "integer", "format": "int64", "minimum": 0 }
+        }
+      },
+      "APIUpdateConfigRequest": {
+        "type": "object",
+        "description": "Flat Config fields with optional clear_external_rpc_secret flag.",
+        "properties": {
+          "download_dir": { "type": "string" },
+          "theme": { "type": "string" },
+          "clear_external_rpc_secret": { "type": "boolean" },
+          "external_rpc_secret_set": { "type": "boolean" }
+        }
+      },
+      "APIConfigView": {
+        "type": "object",
+        "properties": {
+          "external_rpc_secret_set": { "type": "boolean" }
+        }
+      },
+      "APIAddResponse": {
+        "type": "object",
+        "properties": {
+          "downloads": { "type": "array", "items": { "type": "object" } },
+          "error": { "type": "string" }
+        }
+      },
+      "APIProbeRequest": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["url"],
+        "properties": {
+          "url": { "type": "string" }
+        }
+      },
+      "APIDeleteRequest": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "properties": {
+          "delete_files": { "type": "boolean" }
+        }
+      },
+      "APIClearRequest": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["scope"],
+        "properties": {
+          "scope": { "type": "string", "enum": ["completed", "failed", "all"] }
+        }
+      },
+      "APIClearResponse": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["cleared"],
+        "properties": {
+          "cleared": { "type": "integer" }
+        }
+      },
+      "APIRetryAllResponse": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["retried"],
+        "properties": {
+          "retried": { "type": "integer" }
+        }
+      },
+      "APIPriorityRequest": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["delta"],
+        "properties": {
+          "delta": { "type": "integer" }
+        }
+      },
+      "APINotificationSummary": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["active_count", "total_speed_text", "summary_title", "summary_body", "progress_percent"],
+        "properties": {
+          "active_count": { "type": "integer" },
+          "total_speed_text": { "type": "string" },
+          "summary_title": { "type": "string" },
+          "summary_body": { "type": "string" },
+          "progress_percent": { "type": "integer" }
+        }
+      },
+      "APIYtDlpUpdateResponse": {
+        "type": "object",
+        "x-dlbits-gen": true,
+        "required": ["updated", "message"],
+        "properties": {
+          "updated": { "type": "boolean" },
+          "message": { "type": "string" },
+          "version": { "type": "string" }
+        }
+      },
+      "EngineHealth": {
+        "type": "object",
+        "properties": {
+          "aria2_available": { "type": "boolean" },
+          "aria2_external": { "type": "boolean" },
+          "aria2_message": { "type": "string" },
+          "ytdlp_available": { "type": "boolean" },
+          "ytdlp_message": { "type": "string" },
+          "ytdlp_outdated": { "type": "boolean" },
+          "ytdlp_update_available": { "type": "boolean" },
+          "ytdlp_latest_version": { "type": "string" },
+          "ytdlp_updating": { "type": "boolean" },
+          "ffmpeg_available": { "type": "boolean" },
+          "ffmpeg_message": { "type": "string" },
+          "history_warning": { "type": "string" }
+        }
+      },
+      "DomainEvent": {
+        "type": "object",
+        "required": ["seq", "type", "timestamp"],
+        "properties": {
+          "seq": { "type": "integer" },
+          "type": { "type": "string" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "job_id": { "type": "string" },
+          "payload": { "type": "object" }
+        }
+      }
+    }
+  }
+}

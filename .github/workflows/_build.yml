@@ -1,0 +1,197 @@
+name: 06 - Setup Build Artifacts
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      artifact_prefix:
+        required: false
+        type: string
+        default: ""
+      retention_days:
+        required: false
+        type: number
+        default: 90
+
+permissions:
+  contents: read
+
+jobs:
+  verify-tui:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-toolchains
+        with:
+          go: "true"
+
+      - name: Run TUI verification gate
+        shell: bash
+        run: ./scripts/verify.sh
+
+  tui:
+    needs: [verify-tui]
+    name: tui (ubuntu-26.04, linux/windows amd64, darwin arm64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-toolchains
+        with:
+          go: "true"
+
+      - name: Build TUI archives
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          app_binary="$(jq -r '.app.binary' deps.json)"
+          app_alias="$(jq -r '.app.alias' deps.json)"
+          mkdir -p dist
+          for target in linux/amd64 darwin/arm64; do
+            OS="${target%/*}"
+            ARCH="${target#*/}"
+            make tui VERSION="${VERSION}" GOOS="${OS}" GOARCH="${ARCH}"
+            tar -C "bin/tui/${OS}/${ARCH}" -czf "dist/${app_binary}-tui_${VERSION}_${OS}_${ARCH}.tar.gz" "${app_binary}" "${app_alias}"
+          done
+          make tui VERSION="${VERSION}" GOOS=windows GOARCH=amd64
+          zip -j "dist/${app_binary}-tui_${VERSION}_windows_amd64.zip" "bin/tui/windows/amd64/${app_binary}.exe" "bin/tui/windows/amd64/${app_alias}.cmd"
+
+      - name: Upload TUI artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}tui-dist
+          path: |
+            dist/*-tui_*.tar.gz
+            dist/*-tui_*.zip
+          retention-days: ${{ inputs.retention_days }}
+
+  verify-gui:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: ./.github/actions/setup-toolchains
+        with:
+          flutter: "true"
+
+      - name: Analyze and test Flutter app
+        shell: bash
+        run: make SHELL=bash check
+
+  gui:
+    needs: [verify-gui]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            platform: linux
+            arch: amd64
+          - os: ubuntu-26.04
+            platform: android
+            arch: arm64
+          - os: windows-2025
+            platform: windows
+            arch: amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Load package lists
+        id: deps
+        shell: bash
+        run: |
+          {
+            echo "apt_linux=$(jq -r '.packages.apt_linux | join(" ")' deps.json)"
+            echo "windows_choco=$(jq -r '.packages.windows_choco | join(" ")' deps.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up toolchains
+        uses: ./.github/actions/setup-toolchains
+        with:
+          go: "true"
+          flutter: "true"
+          java: ${{ matrix.platform == 'android' && 'true' || 'false' }}
+          gradle-cache: ${{ matrix.platform == 'android' && 'true' || 'false' }}
+
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        env:
+          APT_LINUX: ${{ steps.deps.outputs.apt_linux }}
+        run: sudo apt-get update && sudo apt-get install -y ${APT_LINUX}
+
+      - name: Install Windows build dependencies
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          WINDOWS_CHOCO: ${{ steps.deps.outputs.windows_choco }}
+        run: |
+          choco install $env:WINDOWS_CHOCO.Split(' ') --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build and package GUI
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -eu
+          app_binary="$(jq -r '.app.binary' deps.json)"
+          mkdir -p dist
+          make SHELL=bash gui PLATFORM="${PLATFORM}" ARCH="${ARCH}" BUILD_NAME="${VERSION}" BUILD_NUMBER="${BUILD_NUMBER}"
+          case "${PLATFORM}" in
+            linux)
+              cp "flutter/build/linux/x64/release/${app_binary}-gui_${VERSION}_linux_${ARCH}.AppImage" "dist/${app_binary}-gui_${VERSION}_linux_${ARCH}.AppImage"
+              ;;
+            windows)
+              MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "C:/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+                "/DAppVersion=${VERSION}" \
+                "/DInnoArch=x64compatible" \
+                "/DSourceDir=$(cygpath -aw "flutter/build/windows/x64/runner/Release")" \
+                "/DOutputDir=$(cygpath -aw dist)" \
+                "/DOutputBaseFilename=${app_binary}-gui_${VERSION}_windows_${ARCH}-setup" \
+                "$(cygpath -aw scripts/bootstrap/windows/installer.iss)"
+              ;;
+            android)
+              cp "flutter/build/app/outputs/flutter-apk/app-release.apk" "dist/${app_binary}-gui_${VERSION}_android.apk"
+              ;;
+          esac
+
+      - name: Upload GUI artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}gui-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/*-gui_*
+          retention-days: ${{ inputs.retention_days }}

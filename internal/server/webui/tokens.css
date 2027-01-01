@@ -1,0 +1,49 @@
+:root {
+  --bg: #0f1419;
+  --sidebar-bg: #131920;
+  --panel: #171e26;
+  --surface-high: #1f2833;
+  --border: #26313d;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --accent: #3fb950;
+  --accent2: #58a6ff;
+  --accent-fg: #08121f;
+  --danger: #f85149;
+  --warn: #d29922;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --sidebar-w: 204px;
+  --inspector-w: 320px;
+  --topbar-h: 44px;
+  --row-h: 40px;
+  --col-status: 28px;
+  --col-progress: 132px;
+  --col-speed: 90px;
+  --col-size: 98px;
+  --col-eta: 64px;
+  --col-actions: 132px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+.app-body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+  background: var(--bg);
+  color: var(--text);
+}

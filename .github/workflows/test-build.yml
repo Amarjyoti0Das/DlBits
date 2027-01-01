@@ -1,0 +1,46 @@
+name: 03 - Auto Build from Test
+
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve version
+        id: meta
+        run: |
+          set -eu
+          base_version="$(jq -r '.app.version' deps.json)"
+          sha="$(git rev-parse HEAD)"
+          {
+            echo "sha=${sha}"
+            echo "version=${base_version}"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [prepare]
+    uses: ./.github/workflows/_build.yml
+    with:
+      sha: ${{ needs.prepare.outputs.sha }}
+      version: ${{ needs.prepare.outputs.version }}
+      artifact_prefix: test-
+      retention_days: 7

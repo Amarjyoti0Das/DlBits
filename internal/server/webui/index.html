@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DlBits</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/layout.css">
+  <link rel="stylesheet" href="/sidebar.css">
+  <link rel="stylesheet" href="/table.css">
+  <link rel="stylesheet" href="/inspector.css">
+  <link rel="stylesheet" href="/modals.css">
+</head>
+<body class="app-body">
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="sidebarToggleBtn" type="button" class="icon-btn" title="Toggle sidebar ([)" aria-label="Toggle sidebar">[</button>
+      <div class="brand">
+        <span id="connDot" class="conn-dot"></span>
+        <strong class="brand-name">DlBits</strong>
+        <span id="connBadge" class="status-pill">Connecting</span>
+      </div>
+    </div>
+
+    <button id="paletteTriggerBtn" type="button" class="command-trigger" title="Command palette (Ctrl+K)">
+      <span class="command-trigger-label">Search or run command...</span>
+      <kbd class="kbd">Ctrl+K</kbd>
+    </button>
+
+    <div class="topbar-right">
+      <div class="telemetry-strip" id="statsBar">0 B/s | 0 running | 0 pending</div>
+      <select id="themeSelect" class="compact-select" aria-label="Theme"></select>
+      <button id="tokenBtn" type="button" class="btn secondary compact">Token</button>
+      <button id="inspectorToggleBtn" type="button" class="icon-btn" title="Toggle inspector (])" aria-label="Toggle inspector">]</button>
+    </div>
+  </header>
+
+  <div class="workspace" id="workspace">
+    <aside id="sidebar" class="sidebar" aria-label="Navigation">
+      <div class="sidebar-top">
+        <button id="openAddBtn" type="button" class="btn primary add-cta">+ Add</button>
+      </div>
+
+      <nav class="nav-group" role="tablist" aria-label="Download status views">
+        <button type="button" class="nav-item active" data-tab="all" role="tab" aria-selected="true">
+          <span class="nav-dot dot-all"></span>
+          <span class="nav-label">All Tasks</span>
+          <span class="nav-count" data-count="all">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="active" role="tab" aria-selected="false">
+          <span class="nav-dot dot-running"></span>
+          <span class="nav-label">Running</span>
+          <span class="nav-count" data-count="active">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="pending" role="tab" aria-selected="false">
+          <span class="nav-dot dot-pending"></span>
+          <span class="nav-label">Pending</span>
+          <span class="nav-count" data-count="pending">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="completed" role="tab" aria-selected="false">
+          <span class="nav-dot dot-completed"></span>
+          <span class="nav-label">Completed</span>
+          <span class="nav-count" data-count="completed">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="failed" role="tab" aria-selected="false">
+          <span class="nav-dot dot-failed"></span>
+          <span class="nav-label">Failed</span>
+          <span class="nav-count" data-count="failed">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="engine-row">
+          <span class="engine-label">aria2</span>
+          <span id="aria2Health" class="engine-state">-</span>
+        </div>
+        <div class="engine-row">
+          <span class="engine-label">yt-dlp</span>
+          <span id="ytdlpHealth" class="engine-state">-</span>
+        </div>
+        <div class="engine-row">
+          <span class="engine-label">ffmpeg</span>
+          <span id="ffmpegHealth" class="engine-state">-</span>
+        </div>
+        <div class="shortcut-hint">j/k nav | p pause | n add | Ctrl+K cmd</div>
+      </div>
+    </aside>
+
+    <main class="main-pane">
+      <div class="pane-toolbar">
+        <div class="toolbar-left">
+          <h1 id="viewTitle" class="view-title">All Tasks</h1>
+          <span id="viewCount" class="count-pill">0</span>
+          <span id="viewSummary" class="view-summary"></span>
+        </div>
+
+        <div class="toolbar-right">
+          <input id="searchInput" class="search-input" type="search" placeholder="Search title, URL, ID, status, engine" autocomplete="off">
+          <select id="sortSelect" class="compact-select" aria-label="Sort by">
+            <option value="created">Sort: Recent</option>
+            <option value="name">Sort: Name</option>
+            <option value="progress">Sort: Progress</option>
+            <option value="speed">Sort: Speed</option>
+            <option value="size">Sort: Size</option>
+            <option value="status">Sort: Status</option>
+          </select>
+          <button id="sortDirBtn" type="button" class="icon-btn" title="Reverse sort direction" aria-label="Reverse sort direction">v</button>
+          <button id="retryAllBtn" type="button" class="btn secondary compact">Retry Failed</button>
+          <select id="clearScopeSelect" class="compact-select" aria-label="Clear scope">
+            <option value="all">All finished</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+          </select>
+          <button id="clearBtn" type="button" class="btn secondary compact">Clear</button>
+        </div>
+      </div>
+
+      <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+      <div id="ytdlpUpdateBanner" class="update-banner hidden" role="status">
+        <span id="ytdlpUpdateText"></span>
+        <div class="update-banner-actions">
+          <button id="ytdlpUpdateBtn" type="button" class="btn secondary compact">Update yt-dlp</button>
+          <button id="ytdlpDismissBtn" type="button" class="icon-btn" title="Dismiss" aria-label="Dismiss">x</button>
+        </div>
+      </div>
+
+      <div class="table-header" role="row">
+        <div class="col-status">St</div>
+        <div class="col-name">Name</div>
+        <div class="col-progress">Progress</div>
+        <div class="col-speed">Speed</div>
+        <div class="col-size">Size</div>
+        <div class="col-eta">ETA</div>
+        <div class="col-actions">Actions</div>
+      </div>
+
+      <section id="list" class="download-table" role="listbox" aria-label="Downloads"></section>
+    </main>
+
+    <aside id="inspector" class="inspector" aria-label="Inspector">
+      <div class="inspector-head">
+        <span class="inspector-kicker">Inspector</span>
+        <button id="closeInspectorBtn" type="button" class="icon-btn" title="Close inspector (])" aria-label="Close inspector">x</button>
+      </div>
+      <div id="inspectorBody" class="inspector-body">
+        <div class="inspector-empty">Select a download to inspect progress, metadata, and actions.</div>
+      </div>
+    </aside>
+  </div>
+
+  <dialog id="addDialog" class="modal">
+    <form method="dialog" id="addForm" class="modal-form">
+      <div class="modal-head">
+        <h3>Add Download</h3>
+        <button type="button" class="icon-btn" id="closeAddBtn" aria-label="Close">x</button>
+      </div>
+      <label class="field-label" for="urlInput">URL, magnet, .torrent, or media link</label>
+      <input id="urlInput" type="text" placeholder="Paste HTTP/HTTPS URL, magnet link, or media URL..." autocomplete="off">
+      <div class="field-row">
+        <label class="field-label" for="engineSelect">Engine</label>
+        <select id="engineSelect" aria-label="Engine">
+          <option value="auto">Auto</option>
+          <option value="aria2">Direct / Torrent</option>
+          <option value="ytdlp">Media (yt-dlp)</option>
+        </select>
+      </div>
+      <div id="addError" class="inspector-error hidden" role="alert"></div>
+      <div class="dialog-actions">
+        <button type="button" id="cancelAddBtn" class="btn secondary">Cancel</button>
+        <button type="submit" class="btn primary">+ Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="paletteDialog" class="modal palette-modal">
+    <div class="palette-wrap">
+      <input id="paletteInput" class="palette-input" type="search" placeholder="Type a command or filter..." autocomplete="off">
+      <div id="paletteList" class="palette-list" role="listbox" aria-label="Commands"></div>
+    </div>
+  </dialog>
+
+  <dialog id="tokenDialog" class="modal">
+    <form method="dialog" id="tokenForm" class="modal-form">
+      <div class="modal-head">
+        <h3>Daemon Bearer Token</h3>
+      </div>
+      <p class="modal-copy">Required only when connected to a token-protected daemon. Stored in sessionStorage only.</p>
+      <input id="tokenInput" type="password" placeholder="Bearer token">
+      <div class="dialog-actions">
+        <button type="button" id="cancelTokenBtn" class="btn secondary">Cancel</button>
+        <button id="saveTokenBtn" type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deleteDialog" class="modal">
+    <form method="dialog" id="deleteForm" class="modal-form">
+      <div class="modal-head">
+        <h3>Delete Download</h3>
+        <button type="button" class="icon-btn" id="closeDeleteBtn" aria-label="Close">x</button>
+      </div>
+      <p id="deleteTarget" class="modal-copy"></p>
+      <label class="field-row">
+        <input id="deleteFilesCheck" type="checkbox">
+        <span>Also delete downloaded files from disk</span>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" id="cancelDeleteBtn" class="btn secondary">Cancel</button>
+        <button id="confirmDeleteBtn" type="submit" class="btn danger">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

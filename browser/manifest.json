@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "DlBits Browser Integration",
+  "version": "0.1.0",
+  "description": "Send links and downloads directly to the local DlBits daemon via Native Messaging.",
+  "permissions": [
+    "contextMenus",
+    "nativeMessaging"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "dlbits@amarjyoti.dev"
+    }
+  },
+  "action": {
+    "default_title": "DlBits",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
